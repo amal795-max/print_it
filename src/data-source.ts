@@ -1,7 +1,7 @@
 import { configDotenv } from 'dotenv';
 import { DataSource } from 'typeorm';
-import { User } from './authentication/user.entity.js';
 import { buildPostgresOptions } from './config/database.config.js';
+import { User } from './users/user.entity.js';
 
 /**
  * TypeORM CLI entrypoint (migrations). Runs outside Nest DI, so it cannot

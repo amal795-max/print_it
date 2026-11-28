@@ -6,13 +6,13 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
+import { User } from '../users/user.entity.js';
+import { UsersService } from '../users/users.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { OtpService } from './otp/otp.service.js';
-import { User } from './user.entity.js';
-import { UsersService } from './users.service.js';
 
 type PublicUser = Omit<User, 'passwordHash' | 'otp' | 'otpExpiresAt'>;
 

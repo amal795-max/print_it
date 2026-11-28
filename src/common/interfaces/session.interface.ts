@@ -1,4 +1,4 @@
-import type { UserRole } from '../../authentication/roles/user-role.enum.js';
+import type { UserRole } from '../../users/user-role.enum.js';
 
 /** User payload stored in the Express session (never includes password). */
 export interface SessionUser {
