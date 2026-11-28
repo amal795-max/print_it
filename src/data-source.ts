@@ -1,6 +1,7 @@
 import { configDotenv } from 'dotenv';
 import { DataSource } from 'typeorm';
 import { buildPostgresOptions } from './config/database.config.js';
+import { foundationEntities } from './database/foundation-entities.js';
 import { User } from './users/user.entity.js';
 
 /**
@@ -28,6 +29,6 @@ const env = {
 
 export default new DataSource({
   ...buildPostgresOptions(env),
-  entities: [User],
+  entities: [User, ...foundationEntities],
   migrations: ['src/database/migrations/*.{ts,js}'],
 });

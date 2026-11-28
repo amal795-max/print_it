@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { foundationEntities } from './database/foundation-entities.js';
+import { User } from './users/user.entity.js';
 
 it('loads dotenv syntax while preserving existing environment variables', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'print-it-dotenv-'));
@@ -27,6 +29,9 @@ it('loads dotenv syntax while preserving existing environment variables', async 
     expect(options.password === 'fixture#password=with spaces').toBe(true);
     expect(options.port).toBe(5433);
     expect(options.username).toBe('inherited_user');
+    expect(options.entities).toEqual([User, ...foundationEntities]);
+    expect(options.migrations).toEqual(['src/database/migrations/*.{ts,js}']);
+    expect(options.synchronize).toBe(false);
   } finally {
     cwd.mockRestore();
     vi.unstubAllEnvs();

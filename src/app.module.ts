@@ -7,6 +7,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthenticationModule } from './authentication/authentication.module.js';
 import { databaseConfig } from './config/database.config.js';
 import { mailConfig } from './config/mail.config.js';
+import { foundationEntities } from './database/foundation-entities.js';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { mailConfig } from './config/mail.config.js';
       inject: [ConfigService],
       useFactory: databaseConfig,
     }),
+    TypeOrmModule.forFeature(foundationEntities),
     MailerModule.forRootAsync({
       inject: [ConfigService],
       useFactory: mailConfig,
