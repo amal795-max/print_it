@@ -17,31 +17,6 @@ const registration = {
   password: 'Str0ng!Pass',
 };
 
-it('claims an OTP resend only for an unverified account outside the cooldown', async () => {
-  const update = vi
-    .fn()
-    .mockResolvedValueOnce({ affected: 0 })
-    .mockResolvedValueOnce({ affected: 1 });
-  const service = new UsersService({ update } as unknown as Repository<User>);
-  const expiresAt = new Date('2026-01-01T00:10:00Z');
-  const cutoff = new Date('2026-01-01T00:09:00Z');
-
-  await expect(
-    service.saveResentOtp('user-id', 'test-hash', expiresAt, cutoff),
-  ).resolves.toBe(false);
-  await expect(
-    service.saveResentOtp('user-id', 'test-hash', expiresAt, cutoff),
-  ).resolves.toBe(true);
-  const [criteria, values] = update.mock.calls[0];
-  expect(criteria).toMatchObject({ id: 'user-id', isVerified: false });
-  const expiry: FindOperator<Date> = criteria.otpExpiresAt;
-  expect(expiry.getSql?.('"otp_expires_at"')).toBe(
-    '("otp_expires_at" IS NULL OR "otp_expires_at" <= :cutoff)',
-  );
-  expect(expiry.objectLiteralParameters).toEqual({ cutoff });
-  expect(values).toEqual({ otp: 'test-hash', otpExpiresAt: expiresAt });
-});
-
 it.each([
   { description: 'standard registration', dto: registration },
   {

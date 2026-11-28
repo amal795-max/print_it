@@ -5,7 +5,9 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import * as bcrypt from 'bcrypt';
+import { readFile } from 'node:fs/promises';
 import request from 'supertest';
+import { parse } from 'yaml';
 import {
   afterEach,
   beforeAll,
@@ -44,8 +46,7 @@ const publicUser = {
 
 const users = {
   create: vi.fn(),
-  saveOtp: vi.fn(),
-  saveResentOtp: vi.fn(),
+  issueOtpAfterDelivery: vi.fn(),
   findByEmail: vi.fn(),
   findByEmailWithOtp: vi.fn(),
   consumeOtp: vi.fn(),
@@ -92,7 +93,11 @@ describe('HTTP API v1 Auth', () => {
       otpExpiresAt: new Date(Date.now() + 60_000),
     });
     users.consumeOtp.mockResolvedValue(true);
-    users.saveResentOtp.mockResolvedValue(true);
+    users.issueOtpAfterDelivery.mockImplementation(
+      async (_id, _options, deliver) => {
+        await deliver(registration.email);
+      },
+    );
     sendMail.mockResolvedValue(undefined);
 
     const module = await Test.createTestingModule({
@@ -337,9 +342,11 @@ describe('HTTP API v1 Auth', () => {
         .expect(200, genericAck);
     }
     await vi.waitFor(() => expect(sendMail).toHaveBeenCalledOnce());
-    expect(users.saveResentOtp).toHaveBeenCalledOnce();
-    const [, , expiry, cutoff] = users.saveResentOtp.mock.calls[0];
-    expect(expiry.getTime() - cutoff.getTime()).toBe(60_000);
+    expect(users.issueOtpAfterDelivery).toHaveBeenCalledExactlyOnceWith(
+      publicUser.id,
+      { ttlMs: 600_000, cooldownMs: 60_000 },
+      expect.any(Function),
+    );
   });
 
   it('acknowledges resend even during cooldown or mail failure', async () => {
@@ -348,7 +355,7 @@ describe('HTTP API v1 Auth', () => {
       body: { csrfToken },
     } = await bootstrap(agent);
     users.findByEmail.mockResolvedValue(publicUser);
-    users.saveResentOtp.mockResolvedValueOnce(false);
+    users.issueOtpAfterDelivery.mockResolvedValueOnce(undefined);
     sendMail.mockRejectedValueOnce(new Error('transport unavailable'));
     const resend = () =>
       agent
@@ -356,7 +363,9 @@ describe('HTTP API v1 Auth', () => {
         .set('X-CSRF-Token', csrfToken)
         .send({ email: registration.email });
     await resend().expect(200, genericAck);
-    await vi.waitFor(() => expect(users.saveResentOtp).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(users.issueOtpAfterDelivery).toHaveBeenCalledOnce(),
+    );
     expect(sendMail).not.toHaveBeenCalled();
     await resend().expect(200, genericAck);
     await vi.waitFor(() => expect(sendMail).toHaveBeenCalledOnce());
@@ -437,6 +446,8 @@ describe('HTTP API v1 Auth', () => {
     const at = (path: string) => body.paths['/auth/' + path].post;
     const register = at('register').requestBody.content['application/json'];
     const login = at('login').requestBody.content['application/json'];
+    const verify = at('verify-otp').requestBody.content['application/json'];
+    const resend = at('resend-otp').requestBody.content['application/json'];
     expect(Object.keys(register.example).sort()).toEqual([
       'email',
       'fullName',
@@ -444,11 +455,26 @@ describe('HTTP API v1 Auth', () => {
       'phone',
     ]);
     expect(Object.keys(login.example).sort()).toEqual(['email', 'password']);
+    expect(Object.keys(verify.example).sort()).toEqual(['email', 'otp']);
+    expect(Object.keys(resend.example)).toEqual(['email']);
+    expect(register.example.fullName).toBe('Demo Customer');
+    expect(
+      [register, login, verify, resend].map(({ example }) => example.email),
+    ).toEqual(Array(4).fill('demo.customer@example.com'));
     expect(register.schema.additionalProperties).toBe(false);
     expect(register.schema.properties).not.toHaveProperty('role');
     expect(login.example.password).toBe(register.example.password);
     expect(register.schema.properties.password).not.toHaveProperty('default');
     expect(login.schema.properties.password).not.toHaveProperty('default');
+    expect(body.components.securitySchemes.CsrfToken).toMatchObject({
+      type: 'apiKey',
+      in: 'header',
+      name: 'X-CSRF-Token',
+    });
+    expect(body.paths['/auth/csrf-token'].get.security).toEqual([]);
+    expect(body.paths['/auth/me'].get.security).toEqual([
+      { SessionCookie: [] },
+    ]);
     expect(
       at('register').responses['201'].content['application/json'].schema.$ref,
     ).toBe('#/components/schemas/AuthResponse');
@@ -467,9 +493,34 @@ describe('HTTP API v1 Auth', () => {
       'login',
       'logout',
     ]) {
-      expect(at(path).parameters).toContainEqual({
-        $ref: '#/components/parameters/CsrfHeader',
-      });
+      expect(at(path).security).toEqual([
+        path === 'logout'
+          ? { SessionCookie: [], CsrfToken: [] }
+          : { CsrfToken: [] },
+      ]);
+      for (const parameter of at(path).parameters ?? []) {
+        const definition = parameter.$ref
+          ? body.components.parameters?.[parameter.$ref.split('/').at(-1)]
+          : parameter;
+        expect(definition).toBeDefined();
+        expect(definition).not.toMatchObject({
+          in: 'header',
+          name: expect.stringMatching(/^x-csrf-token$/i),
+        });
+      }
+    }
+    const canonical = parse(
+      await readFile(
+        new URL('../docs/api/openapi.yaml', import.meta.url),
+        'utf8',
+      ),
+    );
+    for (const path of ['register', 'login', 'verify-otp', 'resend-otp']) {
+      expect(
+        canonical.paths['/auth/' + path].post.requestBody.content[
+          'application/json'
+        ].example,
+      ).toEqual(at(path).requestBody.content['application/json'].example);
     }
     const {
       body: { csrfToken },

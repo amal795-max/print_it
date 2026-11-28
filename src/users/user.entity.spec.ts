@@ -1,4 +1,9 @@
-import { DataSource, SelectQueryBuilder, UpdateQueryBuilder } from 'typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  SelectQueryBuilder,
+  UpdateQueryBuilder,
+} from 'typeorm';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { User } from './user.entity.js';
 import { UsersService } from './users.service.js';
@@ -128,3 +133,83 @@ it('generates one conditional OTP update against the renamed columns', async () 
     execute.mockRestore();
   }
 });
+
+it.each([undefined, 60_000])(
+  'locks OTP issuance and publishes only the selected hash version (cooldown %s)',
+  async (cooldownMs) => {
+    const repository = dataSource.getRepository(User);
+    const previousHash = cooldownMs === undefined ? null : 'prior-hash';
+    const query = vi.fn().mockResolvedValue([{ acquired: true }]);
+    const manager = {
+      query,
+      getRepository: () => repository,
+    } as unknown as EntityManager;
+    const transaction = vi
+      .spyOn(repository.manager, 'transaction')
+      .mockImplementation(async (...args) => {
+        expect(args[0]).toBe('READ COMMITTED');
+        return (
+          args[1] as (transactionManager: EntityManager) => Promise<unknown>
+        )(manager);
+      });
+    const read = vi
+      .spyOn(SelectQueryBuilder.prototype, 'getOne')
+      .mockImplementation(async function (this: SelectQueryBuilder<User>) {
+        const [sql, parameters] = this.getQueryAndParameters();
+        expect(sql).toContain('"user"."id" = $1 AND "user"."is_verified" = $2');
+        if (cooldownMs === undefined) {
+          expect(sql).toContain(
+            '"user"."otp_hash" IS NULL AND "user"."otp_expires_at" IS NULL',
+          );
+          expect(parameters).toEqual(['user-id', false]);
+        } else {
+          expect(sql).toContain(
+            '"user"."otp_expires_at" IS NULL OR "user"."otp_expires_at" <= clock_timestamp()',
+          );
+          expect(parameters).toEqual(['user-id', false, 540_000]);
+        }
+        return { email: 'user@example.com', otp: previousHash } as User;
+      });
+    const deliver = vi.fn().mockResolvedValue('replacement-hash');
+    const execute = vi
+      .spyOn(UpdateQueryBuilder.prototype, 'execute')
+      .mockImplementation(async function (this: UpdateQueryBuilder<User>) {
+        expect(deliver).toHaveBeenCalledExactlyOnceWith('user@example.com');
+        const [sql, parameters] = this.getQueryAndParameters();
+        expect(sql).toContain(
+          'UPDATE "users" SET "otp_hash" = $1, "otp_expires_at" = clock_timestamp() + $2',
+        );
+        expect(sql).toContain(
+          'WHERE ("id" = $3 AND "is_verified" = $4 AND "otp_hash" ' +
+            (previousHash ? '= $5)' : 'IS NULL)'),
+        );
+        expect(parameters).toEqual([
+          'replacement-hash',
+          600_000,
+          'user-id',
+          false,
+          ...(previousHash ? [previousHash] : []),
+        ]);
+        return { affected: 1, raw: [], generatedMaps: [] };
+      });
+
+    try {
+      await new UsersService(repository).issueOtpAfterDelivery(
+        'user-id',
+        { ttlMs: 600_000, cooldownMs },
+        deliver,
+      );
+      expect(query).toHaveBeenCalledExactlyOnceWith(
+        cooldownMs === undefined
+          ? 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))'
+          : 'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired',
+        ['print-it:otp-issuance:user-id'],
+      );
+      expect(execute).toHaveBeenCalledOnce();
+    } finally {
+      transaction.mockRestore();
+      read.mockRestore();
+      execute.mockRestore();
+    }
+  },
+);

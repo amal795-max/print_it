@@ -35,14 +35,11 @@ components:
       name: sid
       description: Signed HttpOnly session cookie, created at CSRF bootstrap and rotated on login. SameSite is Strict. Secure is enabled in production. The default name can be changed with SESSION_NAME.
 
-  parameters:
-    CsrfHeader:
-      name: X-CSRF-Token
+    CsrfToken:
+      type: apiKey
       in: header
-      required: true
-      description: Send the token from GET /auth/csrf-token with the matching session cookie. Fetch a fresh token after login.
-      schema:
-        type: string
+      name: X-CSRF-Token
+      description: Paste the token from GET /auth/csrf-token into Authorize and keep the matching browser session cookie. Fetch and authorize a fresh token after login.
 
   responses:
     InvalidAuthInput:
@@ -438,6 +435,7 @@ paths:
       tags: [Auth]
       summary: Get the session-bound CSRF token
       description: Send credentials to establish or reuse a session. Fetch a fresh token after login.
+      security: []
       responses:
         '200':
           description: Session-bound token
@@ -466,15 +464,15 @@ paths:
       tags: [Auth]
       summary: Create a customer account
       description: Creates an unverified customer and sends a verification code by email.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
+      security:
+        - CsrfToken: []
       requestBody:
         required: true
         content:
           application/json:
             example:
               fullName: Demo Customer
-              email: customer@example.com
+              email: demo.customer@example.com
               phone: '+963912345678'
               password: 'LocalDemoPass123!'
             schema:
@@ -531,12 +529,15 @@ paths:
     post:
       tags: [Auth]
       summary: Verify the registered email address using an OTP code
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
+      security:
+        - CsrfToken: []
       requestBody:
         required: true
         content:
           application/json:
+            example:
+              email: demo.customer@example.com
+              otp: '482910'
             schema:
               type: object
               additionalProperties: false
@@ -584,12 +585,14 @@ paths:
       tags: [Auth]
       summary: Request another email verification code
       description: Valid requests receive the same acknowledgment. Delivery is attempted in the background for eligible accounts outside the 60-second cooldown.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
+      security:
+        - CsrfToken: []
       requestBody:
         required: true
         content:
           application/json:
+            example:
+              email: demo.customer@example.com
             schema:
               type: object
               additionalProperties: false
@@ -623,14 +626,14 @@ paths:
       tags: [Auth]
       summary: Sign in and rotate the session
       description: Fetch a new CSRF token after login for subsequent write requests.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
+      security:
+        - CsrfToken: []
       requestBody:
         required: true
         content:
           application/json:
             example:
-              email: customer@example.com
+              email: demo.customer@example.com
               password: 'LocalDemoPass123!'
             schema:
               type: object
@@ -681,8 +684,7 @@ paths:
       summary: End the current session
       security:
         - SessionCookie: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
+          CsrfToken: []
       responses:
         '204':
           description: Session ended and cookie cleared. No response body.

@@ -64,6 +64,11 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/RegisterInput'
+            example:
+              fullName: Demo Customer
+              email: demo.customer@example.com
+              phone: '+963912345678'
+              password: 'LocalDemoPass123!'
       responses:
         '201':
           description: 'Created: unverified customer account; an OTP was issued by the backend.'
@@ -113,6 +118,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/VerifyOtpInput'
+            example:
+              email: demo.customer@example.com
+              otp: '482910'
       responses:
         '200':
           description: Email verified.
@@ -156,6 +164,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ResendOtpInput'
+            example:
+              email: demo.customer@example.com
       responses:
         '200':
           description: Generic acknowledgment; do not reveal account existence.
@@ -194,6 +204,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AuthCredentials'
+            example:
+              email: demo.customer@example.com
+              password: 'LocalDemoPass123!'
       responses:
         '200':
           description: OK
@@ -1978,7 +1991,7 @@ components:
           type: string
           minLength: 2
           maxLength: 150
-          example: سارة أحمد
+          example: Demo Customer
         email:
           type: string
           format: email

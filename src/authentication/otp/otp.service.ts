@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { MailerService } from '@nestjs-modules/mailer';
 import {
   BadRequestException,
@@ -27,6 +28,7 @@ export class OtpService {
   private readonly otpTtlMs = 10 * 60 * 1000;
   private readonly resendCooldownMs = 60_000;
   private readonly otpSaltRounds = 10;
+  private readonly mailDeadlineMs = 15_000;
 
   constructor(
     private readonly usersService: UsersService,
@@ -34,47 +36,51 @@ export class OtpService {
   ) {}
 
   /**
-   * Generates, stores, and emails a fresh OTP for the given user.
+   * Emails and activates the initial OTP if no code has already been issued.
    */
   async issueForUser(user: User): Promise<void> {
     await this.issueOtp(user, false);
   }
 
   private async issueOtp(user: User, resend: boolean): Promise<void> {
+    await this.usersService.issueOtpAfterDelivery(
+      user.id,
+      {
+        ttlMs: this.otpTtlMs,
+        cooldownMs: resend ? this.resendCooldownMs : undefined,
+      },
+      (email) => this.deliverOtp(email),
+    );
+  }
+
+  private async deliverOtp(email: string): Promise<string> {
     const otp = this.generateOtp();
     const otpHash = await bcrypt.hash(otp, this.otpSaltRounds);
-    const otpExpiresAt = new Date(Date.now() + this.otpTtlMs);
-
-    if (resend) {
-      // Both expiry timestamps use the same TTL, so their difference is the time since issuance.
-      const cutoff = new Date(otpExpiresAt.getTime() - this.resendCooldownMs);
-      if (
-        !(await this.usersService.saveResentOtp(
-          user.id,
-          otpHash,
-          otpExpiresAt,
-          cutoff,
-        ))
-      )
-        return;
-    } else {
-      await this.usersService.saveOtp(user.id, otpHash, otpExpiresAt);
-    }
-
     const expiresInMinutes = this.otpTtlMs / 60_000;
+    const deadline = new AbortController();
 
     try {
-      await this.mailerService.sendMail({
-        to: user.email,
-        subject: 'Your verification code',
-        text: renderOtpEmailText(otp, expiresInMinutes),
-        html: renderOtpEmailHtml(otp, expiresInMinutes),
-      });
+      await Promise.race([
+        this.mailerService.sendMail({
+          to: email,
+          subject: 'Your verification code',
+          text: renderOtpEmailText(otp, expiresInMinutes),
+          html: renderOtpEmailHtml(otp, expiresInMinutes),
+        }),
+        delay(this.mailDeadlineMs, undefined, { signal: deadline.signal }).then(
+          () => {
+            throw new Error('OTP mail delivery timed out');
+          },
+        ),
+      ]);
     } catch {
       throw new ServiceUnavailableException(
         'The verification email could not be sent. Request a new OTP.',
       );
+    } finally {
+      deadline.abort();
     }
+    return otpHash;
   }
 
   /**
