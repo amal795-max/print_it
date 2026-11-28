@@ -8,14 +8,14 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import { User } from '../../users/user.entity.js';
+import { UsersService } from '../../users/users.service.js';
 import { ResendOtpDto } from '../dto/resend-otp.dto.js';
 import { VerifyOtpDto } from '../dto/verify-otp.dto.js';
 import {
   renderOtpEmailHtml,
   renderOtpEmailText,
 } from './otp-email.template.js';
-import { User } from '../user.entity.js';
-import { UsersService } from '../users.service.js';
 
 export interface OtpMessage {
   message: string;

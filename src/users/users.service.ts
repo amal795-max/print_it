@@ -7,9 +7,15 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { Raw, Repository } from 'typeorm';
-import { RegisterDto } from './dto/register.dto.js';
-import { UserRole } from './roles/user-role.enum.js';
+import { UserRole } from './user-role.enum.js';
 import { User } from './user.entity.js';
+
+type CreateUserInput = {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+};
 
 @Injectable()
 export class UsersService {
@@ -24,7 +30,7 @@ export class UsersService {
   /**
    * Creates a user account with a bcrypt-hashed password.
    */
-  async create(dto: RegisterDto): Promise<User> {
+  async create(dto: CreateUserInput): Promise<User> {
     const existing = await this.userRepository.findOne({
       where: [{ email: dto.email }, { phone: dto.phone }],
     });

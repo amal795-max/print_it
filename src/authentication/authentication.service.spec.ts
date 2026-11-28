@@ -1,11 +1,11 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from 'express';
+import { UserRole } from '../users/user-role.enum.js';
+import type { User } from '../users/user.entity.js';
+import type { UsersService } from '../users/users.service.js';
 import { AuthenticationService } from './authentication.service.js';
 import type { OtpService } from './otp/otp.service.js';
-import { UserRole } from './roles/user-role.enum.js';
-import type { UsersService } from './users.service.js';
-import type { User } from './user.entity.js';
 
 describe('AuthenticationService', () => {
   let service: AuthenticationService;

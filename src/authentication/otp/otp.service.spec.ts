@@ -1,7 +1,7 @@
 import type { MailerService } from '@nestjs-modules/mailer';
 import * as bcrypt from 'bcrypt';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UsersService } from '../users.service.js';
+import type { UsersService } from '../../users/users.service.js';
 import { OtpService } from './otp.service.js';
 
 describe('OtpService verification', () => {

@@ -1,9 +1,9 @@
 import 'reflect-metadata';
 import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { UserRole } from '../../users/user-role.enum.js';
 import { RolesGuard } from './roles.guard.js';
 import { ROLES_KEY } from './roles.decorator.js';
-import { UserRole } from './user-role.enum.js';
 
 describe('RolesGuard', () => {
   const defaultHandler = () => undefined;
