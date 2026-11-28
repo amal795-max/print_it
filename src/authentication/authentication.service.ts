@@ -14,7 +14,10 @@ import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { OtpService } from './otp/otp.service.js';
 
-type PublicUser = Omit<User, 'passwordHash' | 'otp' | 'otpExpiresAt'>;
+type PublicUser = Omit<
+  User,
+  'passwordHash' | 'otp' | 'otpExpiresAt' | 'updatedAt'
+>;
 
 export interface AuthMessage {
   message: string;
@@ -135,6 +138,7 @@ export class AuthenticationService {
       passwordHash: _passwordHash,
       otp: _otp,
       otpExpiresAt: _otpExpiresAt,
+      updatedAt: _updatedAt,
       ...publicUser
     } = user;
     return publicUser;

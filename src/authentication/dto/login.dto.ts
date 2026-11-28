@@ -1,9 +1,10 @@
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { IsString, MinLength } from 'class-validator';
 import { PartialType } from '@nestjs/mapped-types';
+import { AuthEmail } from './auth-email.decorator.js';
 import { RegisterDto } from './register.dto.js';
 
 export class LoginDto {
-  @IsEmail({}, { message: 'Invalid email address' })
+  @AuthEmail()
   email!: string;
 
   @IsString()

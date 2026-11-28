@@ -2,6 +2,8 @@
 
 **12 جدولاً فقط، PostgreSQL، Modular Monolith.** الـCart عند الفرونت؛ Redis مستهدف للـSessions والـOTP (خارج مخطط PostgreSQL). ما في `order_status_history`، ولا `user_addresses`، ولا `notifications`، ولا `quote_items` بالـMVP.
 
+استثناءات التنفيذ في الـMVP: نخزّن تجزئة الـOTP وتاريخ انتهائها في PostgreSQL، ونحتفظ بقيد فريد على رقم الهاتف مؤقتًا للتوافق مع التسجيل الحالي.
+
 ## تسميات الحقول المالية
 
 - جميع أسعار قاعدة البيانات: `NUMERIC(12,2)` مع `CHECK >= 0`، وبالعملة الوحيدة `SYP`.

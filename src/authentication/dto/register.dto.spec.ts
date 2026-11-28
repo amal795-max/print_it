@@ -3,6 +3,8 @@ import { validate } from 'class-validator';
 import { UserRole } from '../../users/user-role.enum.js';
 import { LoginDto } from './login.dto.js';
 import { RegisterDto } from './register.dto.js';
+import { ResendOtpDto } from './resend-otp.dto.js';
+import { VerifyOtpDto } from './verify-otp.dto.js';
 
 describe('RegisterDto', () => {
   const pipe = new ValidationPipe({
@@ -24,6 +26,39 @@ describe('RegisterDto', () => {
   it('accepts a valid registration payload', async () => {
     await expect(pipe.transform({ ...createDto() }, metadata)).resolves.toEqual(
       createDto(),
+    );
+  });
+
+  it.each([
+    [RegisterDto, { ...createDto() }],
+    [LoginDto, { password: 'password' }],
+    [VerifyOtpDto, { otp: '123456' }],
+    [ResendOtpDto, {}],
+  ] as const)(
+    'trims the email while preserving its casing in %p',
+    async (metatype, payload) => {
+      await expect(
+        pipe.transform(
+          { ...payload, email: '  MixedCase@example.com  ' },
+          {
+            ...metadata,
+            metatype,
+          },
+        ),
+      ).resolves.toMatchObject({ email: 'MixedCase@example.com' });
+    },
+  );
+
+  it('rejects a full name or phone beyond the schema limits', async () => {
+    const errors = await validate(
+      createDto({ fullName: 'A'.repeat(151), phone: '1'.repeat(31) }),
+    );
+    expect(errors.map(({ property }) => property)).toEqual([
+      'fullName',
+      'phone',
+    ]);
+    expect(errors.every(({ constraints }) => constraints?.maxLength)).toBe(
+      true,
     );
   });
 

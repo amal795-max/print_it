@@ -1,6 +1,8 @@
 -- Print It · PostgreSQL design review · NOT a deployed migration
 -- Contracts: SYP NUMERIC(12,2) (JSON decimal strings), 12 tables, no saved cart, no status history.
 -- Session/OTP ephemeral store: Redis (outside this PostgreSQL ERD).
+-- Implementation exceptions for the MVP: PostgreSQL holds nullable bcrypt OTP hashes
+-- and their expiry timestamps. Phone uniqueness stays in force for registration compatibility.
 -- For illustration of PostgreSQL constraints; choose Prisma or TypeORM before formal migrations.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

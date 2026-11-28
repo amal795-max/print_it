@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { Raw, Repository } from 'typeorm';
+import { QueryFailedError, Raw, Repository } from 'typeorm';
 import { UserRole } from './user-role.enum.js';
 import { User } from './user.entity.js';
 
@@ -16,6 +16,12 @@ type CreateUserInput = {
   phone: string;
   password: string;
 };
+
+function emailMatches(email: string) {
+  return Raw((column) => `lower(btrim(${column})) = lower(btrim(:email))`, {
+    email,
+  });
+}
 
 @Injectable()
 export class UsersService {
@@ -32,7 +38,7 @@ export class UsersService {
    */
   async create(dto: CreateUserInput): Promise<User> {
     const existing = await this.userRepository.findOne({
-      where: [{ email: dto.email }, { phone: dto.phone }],
+      where: [{ email: emailMatches(dto.email) }, { phone: dto.phone }],
     });
 
     if (existing) {
@@ -49,9 +55,25 @@ export class UsersService {
       isVerified: false,
     });
 
-    const saved = await this.userRepository.save(user);
-    this.logger.log(`Created user: ${saved.id}`);
-    return saved;
+    try {
+      const saved = await this.userRepository.save(user);
+      this.logger.log(`Created user: ${saved.id}`);
+      return saved;
+    } catch (error) {
+      if (error instanceof QueryFailedError) {
+        const { driverError } = error;
+        if (
+          'code' in driverError &&
+          driverError.code === '23505' &&
+          'constraint' in driverError &&
+          (driverError.constraint === 'users_email_ci_uq' ||
+            driverError.constraint === 'UQ_users_phone')
+        ) {
+          throw new ConflictException('Email or phone is already in use');
+        }
+      }
+      throw error;
+    }
   }
 
   /**
@@ -72,7 +94,7 @@ export class UsersService {
     return this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.otp')
-      .where('user.email = :email', { email })
+      .where({ email: emailMatches(email) })
       .getOne();
   }
 
@@ -80,7 +102,9 @@ export class UsersService {
    * Loads a user by email without secret columns.
    */
   async findByEmail(email: string): Promise<User | null> {
-    return this.userRepository.findOne({ where: { email } });
+    return this.userRepository.findOne({
+      where: { email: emailMatches(email) },
+    });
   }
 
   /**
@@ -107,7 +131,7 @@ export class UsersService {
     return this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.passwordHash')
-      .where('user.email = :email', { email })
+      .where({ email: emailMatches(email) })
       .getOne();
   }
 
