@@ -3,16 +3,15 @@ info:
   title: Print It API
   description: |
     RESTful API for a 3D-printing platform for small parts and household replacement components.
-    The specification covers authentication, the ready-parts catalog, image and measurement uploads for quoting, the "Design a Part for Me" service, printing materials, and order tracking.
+    The served reference covers the implemented Auth and admin user-list routes.
+    The canonical target contract is maintained in docs/api/openapi.yaml.
   version: 1.0.0
   contact:
     name: Backend Team - Missing Piece
 
 servers:
-  - url: /api
+  - url: /api/v1
     description: Current server (local or public tunnel)
-  - url: https://api.missingpiece.example.com/v1
-    description: Production Server
 
 tags:
   - name: Auth
@@ -33,8 +32,8 @@ components:
     SessionCookie:
       type: apiKey
       in: cookie
-      name: session
-      description: Session cookie set by the server after successful sign-in
+      name: sid
+      description: Session cookie set after sign-in. Deployments can configure its name with SESSION_NAME.
 
   schemas:
     ErrorResponse:
@@ -49,7 +48,11 @@ components:
               type: string
               example: VALIDATION_ERROR
             message:
-              type: string
+              oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: string
               example: Validation failed
             details:
               type: array
@@ -76,8 +79,9 @@ components:
       enum: [CUSTOMER, ADMIN]
       example: CUSTOMER
 
-    User:
+    SessionUser:
       type: object
+      required: [id, fullName, email, phone, role, isVerified]
       properties:
         id:
           type: string
@@ -97,16 +101,27 @@ components:
         isVerified:
           type: boolean
           example: true
-        createdAt:
-          type: string
-          format: date-time
 
-    AuthResponse:
+    User:
+      allOf:
+        - $ref: '#/components/schemas/SessionUser'
+        - type: object
+          required: [createdAt]
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+
+    RegistrationResponse:
       type: object
-      description: Session credentials are stored in an HTTP cookie and are not returned in the response body.
+      required: [message, email]
       properties:
-        user:
-          $ref: '#/components/schemas/User'
+        message:
+          type: string
+          example: Registration successful. An OTP has been sent to your email.
+        email:
+          type: string
+          format: email
 
     Material:
       type: object
@@ -378,42 +393,47 @@ paths:
     post:
       tags: [Auth]
       summary: Create a customer account
+      description: Creates an unverified customer and sends a verification code by email.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [fullName, email, phone, password]
               properties:
                 fullName:
                   type: string
+                  minLength: 2
                 email:
                   type: string
                   format: email
                 phone:
                   type: string
+                  minLength: 3
                 password:
                   type: string
+                  format: password
                   minLength: 8
-                role:
-                  type: string
-                  enum: [CUSTOMER]
-                  default: CUSTOMER
-                  description: Admin accounts are assigned by an administrator and cannot be self-registered.
+                  pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$'
       responses:
         '201':
           description: The account was created and an OTP verification code was sent to the registered email address.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthResponse'
+                $ref: '#/components/schemas/RegistrationResponse'
         '400':
           description: Invalid input data
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email or phone is already in use
+        '503':
+          description: The verification email could not be sent
 
   /auth/verify-otp:
     post:
@@ -425,6 +445,7 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [email, otp]
               properties:
                 email:
@@ -446,7 +467,7 @@ paths:
                     type: string
                     example: Email verified successfully
         '400':
-          description: Invalid or expired OTP
+          description: Invalid or expired OTP, or email already verified
           content:
             application/json:
               schema:
@@ -462,6 +483,7 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [email]
               properties:
                 email:
@@ -508,6 +530,7 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [email, password]
               properties:
                 email:
@@ -515,6 +538,8 @@ paths:
                   format: email
                 password:
                   type: string
+                  format: password
+                  minLength: 1
       responses:
         '200':
           description: Login successful; the server sets the session cookie.
@@ -526,13 +551,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthResponse'
+                $ref: '#/components/schemas/SessionUser'
+        '400':
+          description: Invalid input data
         '401':
           description: Invalid login credentials
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Email is not verified
 
   /auth/logout:
     post:
@@ -541,13 +570,24 @@ paths:
       security:
         - SessionCookie: []
       responses:
-        '204':
+        '200':
           description: Session ended and the session cookie cleared.
           headers:
             Set-Cookie:
               description: Clears the session cookie.
               schema:
                 type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+                    example: Logged out successfully
+        '401':
+          description: Authentication required
 
   /auth/me:
     get:
@@ -562,6 +602,28 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        '401':
+          description: Authentication required
+
+  /admin/users:
+    get:
+      tags: [Users & Roles]
+      summary: List users as an administrator
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: User list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session is required
 
   # ==================== MATERIALS ====================
   /materials:
