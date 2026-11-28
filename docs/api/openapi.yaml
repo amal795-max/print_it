@@ -3,8 +3,9 @@ info:
   title: Print It API
   version: 1.3.0
   description: 'Print It — B2C Arabic-first web MVP. API base remains /api/v1 (this file version is the contract
-    revision). Server-side sessions + email OTP (implementation of CSRF, cookie name and resend OTP must be verified
-    with Auth teammate). Catalog offers IN_STOCK or MADE_TO_ORDER variants, browser-side cart, server-priced orders,
+    revision). Server-side sessions and email OTP. CSRF and generic resend responses remain target behavior.
+    The current Auth implementation is documented at /api/docs. Catalog offers IN_STOCK or MADE_TO_ORDER variants,
+    browser-side cart, server-priced orders,
     atomic stock deduction on successful mock payment. One quote per custom request, valid 7 days; quote includes
     design/manufacturing in a SINGLE unit price and excludes delivery. Fixed delivery fee is added to Order once
     when created; never supplied by client. All customer-facing money is a decimal STRING such as "150.00" denominated
@@ -15,8 +16,8 @@ info:
   contact:
     name: Print It Backend Team
 servers:
-- url: http://localhost:3000/api/v1
-  description: Local NestJS API, URI versioning
+- url: /api/v1
+  description: NestJS API, URI versioning
 tags:
 - name: Auth
 - name: Catalog
@@ -35,7 +36,7 @@ paths:
       - Auth
       summary: Get CSRF token and establish anonymous session
       operationId: getCsrfToken
-      description: Obtain CSRF token bound to (possibly anonymous) server session; required before register, verify
+      description: Planned endpoint. Obtain CSRF token bound to (possibly anonymous) server session; required before register, verify
         OTP, resend OTP, login, and all other unsafe methods. Fetch again after login/session regeneration.
       security: []
       responses:
@@ -137,9 +138,9 @@ paths:
       - Auth
       summary: Resend email activation OTP
       operationId: resendEmailOtp
-      description: 'Recommended OTP support endpoint for expired/missing email. Always return generic response even
-        for unknown/already verified accounts; apply cooldown and per-email/IP rate limiting. Planned contract:
-        Auth owner must implement before frontend depends on it. Endpoint URI: /api/v1/auth/resend-otp.'
+      description: 'The current route returns 404 for unknown accounts and 400 for verified accounts. The target
+        contract calls for a generic response and cooldown with per-email/IP rate limiting.
+        Endpoint URI: /api/v1/auth/resend-otp.'
       security: []
       parameters:
       - $ref: '#/components/parameters/CsrfHeader'
@@ -1863,9 +1864,8 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: session
-      description: Session cookie placeholder name session based on teammate Postman. Actual Set-Cookie/CORS/CSRF
-        behavior must be confirmed from running NestJS; do not assume production config.
+      name: sid
+      description: Default session cookie name. Deployments can configure it with SESSION_NAME.
   parameters:
     CsrfHeader:
       name: X-CSRF-Token
@@ -3243,12 +3243,12 @@ components:
       additionalProperties: false
       required:
       - email
-      - otpCode
+      - otp
       properties:
         email:
           type: string
           format: email
-        otpCode:
+        otp:
           type: string
           pattern: ^[0-9]{6}$
           example: '482910'
