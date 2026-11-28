@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { CreateCatalogSchema1795824001000 } from './migrations/1795824001000-CreateCatalogSchema.js';
 import { CreateCustomManufacturingSchema1795824002000 } from './migrations/1795824002000-CreateCustomManufacturingSchema.js';
 import { CreateCommerceSchema1795824003000 } from './migrations/1795824003000-CreateCommerceSchema.js';
+import { CreateUserFavoriteProducts1795824004000 } from './migrations/1795824004000-CreateUserFavoriteProducts.js';
 
 const groups = [
   {
@@ -17,6 +18,10 @@ const groups = [
   {
     migration: new CreateCommerceSchema1795824003000(),
     tables: ['orders', 'order_items', 'payment_attempts', 'order_item_reviews'],
+  },
+  {
+    migration: new CreateUserFavoriteProducts1795824004000(),
+    tables: ['user_favorite_products'],
   },
 ];
 
@@ -37,7 +42,7 @@ async function recordDdl() {
   return statements;
 }
 
-it('adds three migrations after the users migrations in the CLI discovery directory', () => {
+it('discovers eight ordered migrations with Favorites last', () => {
   const filenames = readdirSync(new URL('./migrations/', import.meta.url))
     .filter((file) => file.endsWith('.ts'))
     .sort();
@@ -51,6 +56,7 @@ it('adds three migrations after the users migrations in the CLI discovery direct
     '1795824001000-CreateCatalogSchema.ts',
     '1795824002000-CreateCustomManufacturingSchema.ts',
     '1795824003000-CreateCommerceSchema.ts',
+    '1795824004000-CreateUserFavoriteProducts.ts',
   ]);
 });
 
@@ -74,7 +80,26 @@ it('creates referenced tables before dependants and rolls each group back in rev
     ).toEqual([...tables].reverse());
     expect(down).not.toMatch(/CASCADE|\busers\b/i);
   }
-  expect(available.size).toBe(12);
+  expect(available.size).toBe(13);
+});
+
+it('creates the Favorites junction with cascading foreign keys and rolls back only that table', async () => {
+  const [, , , favorites] = await recordDdl();
+  expect(
+    favorites.up
+      .trim()
+      .split('\n')
+      .map((line) => line.trim()),
+  ).toEqual([
+    'CREATE TABLE user_favorite_products (',
+    'user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,',
+    'product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,',
+    'created_at TIMESTAMPTZ NOT NULL DEFAULT now(),',
+    'PRIMARY KEY (user_id, product_id)',
+    ');',
+    'CREATE INDEX user_favorite_products_product_idx ON user_favorite_products (product_id);',
+  ]);
+  expect(favorites.down.trim()).toBe('DROP TABLE user_favorite_products;');
 });
 
 it('installs the conditional constraints and indexes in SQL', async () => {
