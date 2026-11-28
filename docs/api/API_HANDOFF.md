@@ -1,10 +1,14 @@
-# Print It — Frontend / Backend API Handoff (Contract v1.3, REVIEW)
+# Print It — Frontend / Backend API Handoff (Contract v1.4, REVIEW)
 
-**Source of truth:** `docs/api/openapi.yaml` (OpenAPI `1.3.0`). The HTTP base path stays `/api/v1`.
+**Source of truth:** `docs/api/openapi.yaml` (contract `1.4.0`). The HTTP base path stays `/api/v1`.
 
 > Contract revision for team review; not a claim that routes are implemented or tested. v1.3 is **breaking** relative to the merged v1.2 contract. Agree the change with the frontend and backend before treating it as the adopted contract. In particular, verify Auth with its backend owner.
 
-## What changed from v1.2?
+## What changed in v1.4?
+
+Favorites add a paginated list of saved catalog products and idempotent add and remove operations for the signed-in user. The target contract requires a verified session and a session-bound CSRF token for writes. Favorites are planned.
+
+## What changed in v1.3?
 
 Read `docs/api/FRONTEND_CHANGELOG_v1_3_AR.md` for the full field-level comparison. Summary:
 
@@ -20,20 +24,20 @@ Read `docs/api/FRONTEND_CHANGELOG_v1_3_AR.md` for the full field-level compariso
 
 ## Authentication: contract vs implementation
 
-Proposed endpoints include register, verify OTP, resend OTP, login, me, logout, and CSRF token. Sessions use cookies, not JWT. **The following are not verified as implemented**: exact `Set-Cookie` name and attributes, CORS origin/credentials, CSRF issue/validation/403 response, OTP resend endpoint, Redis backing, and exact DTO/error responses. Coordinate with the Auth teammate before the frontend treats these as working routes.
+The implemented Auth routes use server-side sessions. The same-site MVP uses an `HttpOnly` session cookie with `SameSite=Strict` and enables `Secure` in production. See the [frontend Auth handoff](FRONTEND_AUTH_HANDOFF_AR.md) for the cookie name, configuration, and CSRF flow.
 
-For cross-origin browser calls using cookie sessions, the frontend will generally need `credentials: 'include'` and a compatible server CORS/cookie setup. Confirm actual local frontend/backend origins and deployment setup together.
+For same-site requests across origins, send `credentials: 'include'` and configure CORS for the frontend origin. A truly cross-site frontend deployment requires a separate decision on cookie settings, CORS, and HTTPS.
 
 ## Implementation / review boundaries
 
-- `docs/architecture/Print_It_ERD_v1_3_Editable.drawio` is the proposed logical diagram.
-- `docs/architecture/schema_review.sql` is **review DDL** and **has not been run as a migration**. Select the ORM, then convert and test with PostgreSQL.
+- The v1.4 logical diagrams and historical v1.3 files are linked in the [architecture index](../architecture/README.md).
+- `docs/architecture/schema_review.sql` is review DDL. Favorites require a future TypeORM migration and PostgreSQL verification.
 - Monetary representation, application validation, status transitions, ownership checks, concurrency and idempotency need service-layer tests. Static document checks are not runtime tests.
-- Agree the fixed shipping amount (configured on backend), final cookie/CSRF behavior, upload storage, and ORM before declaring implementation-ready.
+- Agree the fixed shipping amount (configured on backend), final cookie/CSRF behavior, and upload storage before declaring implementation-ready.
 
 ## Suggested review checklist
 
-1. Backend: confirm table names/constraints and which DTOs/controllers will implement v1.3.
+1. Backend: confirm table names/constraints and which DTOs/controllers will implement v1.4.
 2. Auth owner: confirm actual endpoints, `Set-Cookie`, OTP, CSRF and CORS; update OpenAPI if different.
 3. Frontend: acknowledge breaking changes, especially string money, custom quote totals, Order shipping and Reorder.
 4. After approval: merge the docs PR. Keep `/api/v1` path unchanged. Implement and test DB migrations/API in code PRs, separately from docs approval.

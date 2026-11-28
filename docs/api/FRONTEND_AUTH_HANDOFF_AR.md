@@ -4,7 +4,7 @@
 >
 > **Implemented API reference:** runtime Swagger at `/api/docs` (`swagger.yaml`).
 >
-> **Target contract for planned features:** `docs/api/openapi.yaml` (v1.3). An endpoint described there may not yet be implemented.
+> **Target contract for planned features:** `docs/api/openapi.yaml` (v1.4). An endpoint described there may not yet be implemented.
 
 ## 1. Session Cookie & CORS
 
@@ -12,7 +12,7 @@
 - Default cookie name: `sid` (configurable with `SESSION_NAME`). Attributes: `HttpOnly`, `SameSite=Strict`, `Path=/`; `Secure` is enabled in production. The default session lifetime is 24 hours.
 - `GET /api/v1/auth/csrf-token` bootstraps a session; successful login **rotates the session cookie**. Cookies are transported via `Set-Cookie` response headers and automatically attached by the browser when permitted. Do not read or set the session ID manually from frontend JavaScript.
 - CORS allows one configured `FRONTEND_URL` (default `http://localhost:3001`), with `credentials: true`. Use `credentials: 'include'` in `fetch` requests. Keep local hostnames consistent (`localhost` vs `127.0.0.1`).
-- For cross-site frontend/backend deployments, coordinate HTTPS, allowed origins and cookie policy before integration. `SameSite=Strict` is for the current same-site setup; changing to `Lax` alone would not enable cross-site credentialed fetch.
+- `SameSite=Strict` applies to the current same-site MVP. A truly cross-site frontend deployment requires a separate decision on cookie settings, CORS, and HTTPS.
 
 ## 2. CSRF integration
 

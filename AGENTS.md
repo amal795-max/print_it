@@ -8,7 +8,7 @@ Print It is a NestJS + TypeScript backend for a 3D-printing / replacement-parts 
 
 - `docs/api/openapi.yaml`: **canonical target API contract** for agreed features, including some not implemented yet. Match its paths, DTOs, status codes, permissions, and responses when implementing a feature. If a requirement is unclear or conflicts with implemented security or the database, report the discrepancy; do not silently change the contract.
 - `swagger.yaml` is the source for runtime documentation at `/api/docs` and `/api/docs-json`. `src/http.config.ts` limits the served spec to the implemented Auth routes and `GET /api/v1/admin/users`. Update the runtime documentation when an API is implemented or changed. Do not mark planned routes as implemented.
-- `docs/architecture/schema_review.sql`, `docs/architecture/Print_It_ERD_v1_3.mmd`, and `docs/architecture/ERD_RULES_AR.md` describe the schema and business rules. Coordinate updates with database changes and flag inconsistencies.
+- `docs/architecture/README.md` links the current and historical ERDs. `docs/architecture/schema_review.sql` and `docs/architecture/ERD_RULES_AR.md` describe the target schema and business rules. Coordinate updates with database changes and flag inconsistencies.
 - `docs/api/FRONTEND_AUTH_HANDOFF_AR.md` gives frontend integration notes. Use the server implementation to verify current behavior and the canonical OpenAPI to verify the agreed target.
 
 ## Code organization and ownership
