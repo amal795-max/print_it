@@ -1,6 +1,6 @@
-# Print It — قاعدة البيانات v1.3 (تصميم للمراجعة)
+# Print It — قاعدة البيانات v1.4 (تصميم للمراجعة)
 
-**12 جدولاً فقط، PostgreSQL، Modular Monolith.** الـCart عند الفرونت؛ Redis مستهدف للـSessions والـOTP (خارج مخطط PostgreSQL). ما في `order_status_history`، ولا `user_addresses`، ولا `notifications`، ولا `quote_items` بالـMVP.
+**PostgreSQL، Modular Monolith.** يتضمن المخطط الحالي 12 جدول تطبيق. يضيف التصميم v1.4 جدول المفضّلة ليصبح الجدول الثالث عشر عند تنفيذ Migration لاحقة. الـCart عند الفرونت؛ Redis مستهدف للـSessions والـOTP (خارج مخطط PostgreSQL). ما في `order_status_history`، ولا `user_addresses`، ولا `notifications`، ولا `quote_items` بالـMVP.
 
 استثناءات التنفيذ في الـMVP: نخزّن تجزئة الـOTP وتاريخ انتهائها في PostgreSQL، ونحتفظ بقيد فريد على رقم الهاتف مؤقتًا للتوافق مع التسجيل الحالي.
 
@@ -35,6 +35,12 @@
 - `payment_attempts`: `UNIQUE(order_id, idempotency_key)` وفهرس فريد مشروط لمحاولة `SUCCEEDED` واحدة لكل Order.
 - `product_variants`: `IN_STOCK` مع كمية صحيحة غير سالبة، أو `MADE_TO_ORDER` مع `stock_quantity=0` و`estimated_production_days` صالح. قيد يمنع تكرار `(product_id, material, color)` بعد تطبيع النص.
 
+## مفضّلة المنتجات (v1.4)
+
+- يربط `user_favorite_products` المستخدم بالمنتج. المفتاح الأساسي المركّب `(user_id, product_id)` يضمن حفظ المنتج مرة واحدة لكل مستخدم. يسجّل `created_at` وقت الحفظ الأول باستخدام `TIMESTAMPTZ NOT NULL DEFAULT now()`، وتكرار الإضافة يبقي هذا الوقت كما هو.
+- يستخدم المفتاحان الخارجيان `ON DELETE CASCADE` لحذف صفوف المفضّلة عند حذف المستخدم أو المنتج فعليًا. يساعد فهرس `product_id` في العثور على الصفوف التابعة للمنتج عند الحذف.
+- تُضاف المنتجات النشطة فقط. عند تعطيل منتج يبقى محفوظًا ويُخفى من القائمة حتى إعادة تفعيله، ويمكن للمستخدم إزالته من مفضّلته وهو معطّل. تُرتّب النتائج من الأحدث حفظًا، ثم حسب معرّف المنتج تصاعديًا عند تساوي الوقت.
+
 ## ما يجب تطبيقه في NestJS وليس بـCHECK محلي فقط
 
 1. كل `CustomRequest` مرسلة لها 1–5 صور بعد الإضافة أو التعديل (القيود عبر جدول آخر).
@@ -48,4 +54,4 @@
 
 ## ملاحظة على الـERD
 
-ملف `.drawio` أربع صفحات، **كل Attribute ظاهر كسطر قابل للتعديل**، مع TYPE وRULE، وخلفية بيضاء وإخفاء Grid. الصفحة الأولى فيها جميع الجداول، والصفحات الباقية للتفاصيل. ملف SQL هو مرجع للمراجعة وليس Migration مطبقة؛ اختيار Prisma أو TypeORM ما زال بحاجة قرار الفريق.
+مخطّطا [Mermaid](Print_It_ERD_v1_4.mmd) و[Draw.io](Print_It_ERD_v1_4_Editable.drawio) يوثّقان التصميم v1.4. يتكوّن ملف Draw.io من أربع صفحات بصفوف قابلة للتعديل للأعمدة والأنواع والقيود، ويظهر جدول المفضّلة في صفحتي المخطّط العام والكاتالوغ. ملف [SQL](schema_review.sql) مرجع للمراجعة، وتنفيذ جدول المفضّلة يتطلّب Migration لاحقة في TypeORM.

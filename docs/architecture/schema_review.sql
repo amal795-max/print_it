@@ -1,9 +1,10 @@
 -- Print It · PostgreSQL design review · NOT a deployed migration
--- Contracts: SYP NUMERIC(12,2) (JSON decimal strings), 12 tables, no saved cart, no status history.
+-- ERD v1.4 target: 12 baseline application tables plus planned Favorites (table 13).
+-- Contracts: SYP NUMERIC(12,2) (JSON decimal strings), no saved cart, no status history.
 -- Session/OTP ephemeral store: Redis (outside this PostgreSQL ERD).
 -- Implementation exceptions for the MVP: PostgreSQL holds nullable bcrypt OTP hashes
 -- and their expiry timestamps. Phone uniqueness stays in force for registration compatibility.
--- For illustration of PostgreSQL constraints; choose Prisma or TypeORM before formal migrations.
+-- Review DDL for PostgreSQL. Add Favorites through a future TypeORM migration.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -39,6 +40,16 @@ CREATE TABLE products (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX products_category_idx ON products (category_id);
+
+-- A favorite belongs to both parents. Hard-deleting either parent removes its favorites.
+-- Product deactivation leaves the rows in place for reactivation.
+CREATE TABLE user_favorite_products (
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, product_id)
+);
+CREATE INDEX user_favorite_products_product_idx ON user_favorite_products (product_id);
 
 CREATE TABLE product_variants (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Print It API
-  version: 1.3.0
+  version: 1.4.0
   description: 'Print It — B2C Arabic-first web MVP. API base remains /api/v1 (this file version is the contract
     revision). Server-side sessions, session-bound CSRF tokens, and email OTP.
     The current Auth implementation is documented at /api/docs. Catalog offers IN_STOCK or MADE_TO_ORDER variants,
@@ -21,6 +21,7 @@ servers:
 tags:
 - name: Auth
 - name: Catalog
+- name: Favorites
 - name: Custom Requests
 - name: Quotes
 - name: Orders
@@ -192,9 +193,9 @@ paths:
       - Auth
       summary: Authenticate and create session cookie
       operationId: login
-      description: Validate email/password, require verified email, then regenerate session ID and set HttpOnly
-        SameSite=Lax cookie (Secure in HTTPS). No JWT. CSRF token from anonymous session is invalidated by login;
-        frontend fetches a fresh token afterward.
+      description: Validate email/password, require verified email, then regenerate the session ID and set the
+        HttpOnly session cookie with SameSite=Strict for the same-site MVP. Secure is enabled in production.
+        Login invalidates the anonymous session's CSRF token. Fetch a fresh token afterward.
       security: []
       parameters:
       - *id001
@@ -361,6 +362,134 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
       description: ''
+  /favorites:
+    get:
+      tags:
+      - Favorites
+      summary: List my favorite products
+      operationId: listFavoriteProducts
+      description: |
+        Available to verified CUSTOMER and ADMIN sessions. The owner comes from the session.
+        Returns active products only, ordered by favorite creation time descending, then product UUID ascending.
+        Inactive products stay saved and reappear on reactivation. The total counts active favorites before
+        pagination. An empty list or a page beyond the last result returns 200 with an empty data array.
+        Only the page and limit query parameters are accepted, once each. CSRF is not required for this read.
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of the session user's favorite products.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteProductList'
+        '400':
+          description: Invalid, repeated, or unexpected query parameter (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: No authenticated session, including an expired session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: The session user's email is unverified (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /favorites/products/{productId}:
+    parameters:
+    - name: productId
+      in: path
+      required: true
+      description: Catalog product UUID.
+      schema:
+        type: string
+        format: uuid
+    put:
+      tags:
+      - Favorites
+      summary: Add a product to my favorites
+      operationId: addFavoriteProduct
+      description: |
+        Available to verified CUSTOMER and ADMIN sessions. The owner comes from the session.
+        Ensures an active product is saved. Repeated or concurrent successful PUTs for the same user and
+        product keep a single row and preserve its original creation time. Send no request body or query
+        parameters. Global CSRF validation runs before session authentication. Fetch a fresh token after login.
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: The active product is saved, including when it was already saved. No response body.
+        '400':
+          description: Invalid product UUID, unexpected request body, or unexpected query parameter (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: CSRF validation passed but there is no authenticated session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Missing or invalid session-bound CSRF token (CSRF_TOKEN_INVALID), or unverified email (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The product does not exist or is inactive (NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      tags:
+      - Favorites
+      summary: Remove a product from my favorites
+      operationId: removeFavoriteProduct
+      description: |
+        Available to verified CUSTOMER and ADMIN sessions. The owner comes from the session.
+        Removes the saved product regardless of its catalog visibility. Any valid product UUID that is
+        already absent from the user's favorites also returns 204, including when the product itself does
+        not exist. Send no request body or query parameters. Global CSRF validation runs before session
+        authentication. Fetch a fresh token after login.
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: The product is absent from the session user's favorites. No response body.
+        '400':
+          description: Invalid product UUID, unexpected request body, or unexpected query parameter (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: CSRF validation passed but there is no authenticated session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Missing or invalid session-bound CSRF token (CSRF_TOKEN_INVALID), or unverified email (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /custom-requests:
     post:
       tags:
@@ -1886,7 +2015,9 @@ components:
       type: apiKey
       in: cookie
       name: sid
-      description: Default session cookie name. Deployments can configure it with SESSION_NAME.
+      description: The same-site MVP uses an HttpOnly cookie with SameSite=Strict and enables Secure in production.
+        The default name is sid and can be configured with SESSION_NAME. A truly cross-site frontend deployment
+        requires a separate decision on cookie settings, CORS, and HTTPS.
   parameters:
     CsrfHeader:
       name: X-CSRF-Token
@@ -3180,6 +3311,31 @@ components:
             $ref: '#/components/schemas/Product'
         pagination:
           $ref: '#/components/schemas/Pagination'
+    FavoriteProductList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        pagination:
+          type: object
+          required:
+          - page
+          - limit
+          - total
+          properties:
+            page:
+              $ref: '#/components/schemas/Pagination/properties/page'
+            limit:
+              $ref: '#/components/schemas/Pagination/properties/limit'
+            total:
+              type: integer
+              minimum: 0
+              description: Number of active favorite products across all pages.
     CustomRequestList:
       type: object
       required:
@@ -3414,4 +3570,4 @@ x-print-it-business-rules:
     new quote required; source attachments copied safely.
   authImplementationStatus: See /api/docs for the implemented Auth behavior, including cookie attributes.
   noOrderHistory: No order_status_history table or GET status-history route in MVP.
-  apiVersioning: URI remains /api/v1; document info.version is v1.3 contract revision.
+  apiVersioning: URI remains /api/v1; document info.version is the v1.4 contract revision.
