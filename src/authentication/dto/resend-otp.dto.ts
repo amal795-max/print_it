@@ -1,6 +1,6 @@
-import { IsEmail } from 'class-validator';
+import { AuthEmail } from './auth-email.decorator.js';
 
 export class ResendOtpDto {
-  @IsEmail({}, { message: 'Invalid email address' })
+  @AuthEmail()
   email!: string;
 }

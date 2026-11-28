@@ -1,5 +1,10 @@
 import * as bcrypt from 'bcrypt';
-import { FindOperator, type FindOptionsWhere, type Repository } from 'typeorm';
+import {
+  FindOperator,
+  QueryFailedError,
+  type FindOptionsWhere,
+  type Repository,
+} from 'typeorm';
 import { expect, it, vi } from 'vitest';
 import { UserRole } from './user-role.enum.js';
 import type { User } from './user.entity.js';
@@ -42,42 +47,99 @@ it.each([
   );
 });
 
+it('checks normalized email and exact phone before registering', async () => {
+  const repository = {
+    findOne: vi.fn().mockResolvedValue({ id: 'existing-user' }),
+    save: vi.fn(),
+  };
+  const service = new UsersService(repository as unknown as Repository<User>);
+  const email = '  MixedCase@example.com  ';
+
+  await expect(
+    service.create({ ...registration, email }),
+  ).rejects.toMatchObject({
+    status: 409,
+    message: 'Email or phone is already in use',
+  });
+  const [{ where }] = repository.findOne.mock.calls[0];
+  const condition: FindOperator<string> = where[0].email;
+  expect(condition.getSql?.('"email"')).toBe(
+    'lower(btrim("email")) = lower(btrim(:email))',
+  );
+  expect(condition.objectLiteralParameters).toEqual({ email });
+  expect(where[1]).toEqual({ phone: registration.phone });
+  expect(repository.save).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['users_email_ci_uq', 409],
+  ['UQ_users_phone', 409],
+  ['PK_users_id', undefined],
+])(
+  'handles the database unique violation for %s',
+  async (constraint, status) => {
+    const error = new QueryFailedError(
+      'INSERT',
+      [],
+      Object.assign(new Error('duplicate'), {
+        code: '23505',
+        constraint,
+      }),
+    );
+    const repository = {
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn((user: Partial<User>) => user),
+      save: vi.fn().mockRejectedValue(error),
+    };
+    const service = new UsersService(repository as unknown as Repository<User>);
+
+    if (status === 409) {
+      await expect(service.create(registration)).rejects.toMatchObject({
+        status,
+        message: 'Email or phone is already in use',
+      });
+    } else {
+      await expect(service.create(registration)).rejects.toBe(error);
+    }
+  },
+);
+
 it.each([
   { affected: 1, consumed: true },
   { affected: 0, consumed: false },
   { affected: 2, consumed: false },
-])('consumes an OTP only when one row changes ($affected)', async ({
-  affected,
-  consumed,
-}) => {
-  const repository = {
-    update: vi
-      .fn<
-        (
-          criteria: FindOptionsWhere<User>,
-          changes: Partial<User>,
-        ) => Promise<{ affected: number }>
-      >()
-      .mockResolvedValue({ affected }),
-  };
-  const service = new UsersService(repository as unknown as Repository<User>);
+])(
+  'consumes an OTP only when one row changes ($affected)',
+  async ({ affected, consumed }) => {
+    const repository = {
+      update: vi
+        .fn<
+          (
+            criteria: FindOptionsWhere<User>,
+            changes: Partial<User>,
+          ) => Promise<{ affected: number }>
+        >()
+        .mockResolvedValue({ affected }),
+    };
+    const service = new UsersService(repository as unknown as Repository<User>);
 
-  await expect(service.consumeOtp('user-id', 'expected-hash')).resolves.toBe(
-    consumed,
-  );
-  expect(repository.update).toHaveBeenCalledExactlyOnceWith(
-    {
-      id: 'user-id',
-      otp: 'expected-hash',
-      otpExpiresAt: expect.any(FindOperator),
-      isVerified: false,
-    },
-    { isVerified: true, otp: null, otpExpiresAt: null },
-  );
+    await expect(service.consumeOtp('user-id', 'expected-hash')).resolves.toBe(
+      consumed,
+    );
+    expect(repository.update).toHaveBeenCalledExactlyOnceWith(
+      {
+        id: 'user-id',
+        otp: 'expected-hash',
+        otpExpiresAt: expect.any(FindOperator),
+        isVerified: false,
+      },
+      { isVerified: true, otp: null, otpExpiresAt: null },
+    );
 
-  const [[criteria]] = repository.update.mock.calls;
-  const expiry = criteria.otpExpiresAt as FindOperator<Date>;
-  expect(expiry.getSql?.('"otpExpiresAt"')).toBe(
-    '"otpExpiresAt" > clock_timestamp()',
-  );
-});
+    const [[criteria]] = repository.update.mock.calls;
+    const expiry = criteria.otpExpiresAt as FindOperator<Date>;
+    expect(expiry.getSql?.('"otp_expires_at"')).toBe(
+      '"otp_expires_at" > clock_timestamp()',
+    );
+  },
+);

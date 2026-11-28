@@ -33,6 +33,7 @@ describe('AuthenticationService', () => {
     otp: null,
     otpExpiresAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-02T00:00:00.000Z'),
   } as User;
 
   beforeEach(() => {
@@ -143,5 +144,22 @@ describe('AuthenticationService', () => {
 
     await service.logout(request);
     expect(request.session.destroy).toHaveBeenCalled();
+  });
+
+  it('keeps the existing public user shape after schema alignment', async () => {
+    usersService.findByIdOrFail.mockResolvedValue(sampleUser);
+    usersService.findAll.mockResolvedValue([sampleUser]);
+    const publicUser = {
+      id: sampleUser.id,
+      fullName: sampleUser.fullName,
+      email: sampleUser.email,
+      phone: sampleUser.phone,
+      role: sampleUser.role,
+      isVerified: sampleUser.isVerified,
+      createdAt: sampleUser.createdAt,
+    };
+
+    await expect(service.me(publicUser)).resolves.toEqual(publicUser);
+    await expect(service.findAllUsers()).resolves.toEqual([publicUser]);
   });
 });
