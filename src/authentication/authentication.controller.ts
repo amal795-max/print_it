@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Post,
@@ -11,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
+import { randomBytes } from 'node:crypto';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
 import { AuthenticationService } from './authentication.service.js';
@@ -23,6 +25,20 @@ import { AuthGuard } from './guards/auth.guard.js';
 @Controller('auth')
 export class AuthenticationController {
   constructor(private readonly authenticationService: AuthenticationService) {}
+
+  @Get('csrf-token')
+  @Header('Cache-Control', 'no-store')
+  async csrfToken(@Req() request: Request): Promise<{ csrfToken: string }> {
+    if (!request.session.csrfToken) {
+      request.session.csrfToken = randomBytes(32).toString('base64url');
+      await new Promise<void>((resolve, reject) => {
+        request.session.save((error?: Error) =>
+          error ? reject(error) : resolve(),
+        );
+      });
+    }
+    return { csrfToken: request.session.csrfToken };
+  }
 
   @Post('register')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
@@ -54,14 +70,20 @@ export class AuthenticationController {
 
   @Post('logout')
   @UseGuards(AuthGuard)
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<{ message: string }> {
+  ): Promise<void> {
+    const { path, domain, secure, httpOnly, sameSite } = request.session.cookie;
     await this.authenticationService.logout(request);
-    response.clearCookie(process.env.SESSION_NAME ?? 'sid');
-    return { message: 'Logged out successfully' };
+    response.clearCookie(process.env.SESSION_NAME ?? 'sid', {
+      path,
+      domain,
+      secure: secure === true,
+      httpOnly,
+      sameSite,
+    });
   }
 
   @Get('me')

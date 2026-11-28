@@ -12,23 +12,13 @@ async function bootstrap() {
   app.use(helmet());
   app.use(await createSessionMiddleware(configService));
 
-  const frontendUrl = configService.get<string>(
-    'FRONTEND_URL',
-    'http://localhost:3001',
-  );
-  app.enableCors({
-    origin: frontendUrl,
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-    credentials: true,
-  });
-
   if (configService.get<string>('NODE_ENV') === 'production') {
     const httpAdapter = app.getHttpAdapter();
     httpAdapter.getInstance().set('trust proxy', 1);
   }
 
   app.enableShutdownHooks();
-  await configureHttp(app);
+  await configureHttp(app, configService.get<string>('FRONTEND_URL'));
 
   const port = configService.get<string>('PORT') ?? process.env.PORT ?? '3002';
   await app.listen(port);

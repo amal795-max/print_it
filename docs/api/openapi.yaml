@@ -3,7 +3,7 @@ info:
   title: Print It API
   version: 1.3.0
   description: 'Print It — B2C Arabic-first web MVP. API base remains /api/v1 (this file version is the contract
-    revision). Server-side sessions and email OTP. CSRF and generic resend responses remain target behavior.
+    revision). Server-side sessions, session-bound CSRF tokens, and email OTP.
     The current Auth implementation is documented at /api/docs. Catalog offers IN_STOCK or MADE_TO_ORDER variants,
     browser-side cart, server-priced orders,
     atomic stock deduction on successful mock payment. One quote per custom request, valid 7 days; quote includes
@@ -36,7 +36,7 @@ paths:
       - Auth
       summary: Get CSRF token and establish anonymous session
       operationId: getCsrfToken
-      description: Planned endpoint. Obtain CSRF token bound to (possibly anonymous) server session; required before register, verify
+      description: Obtain CSRF token bound to (possibly anonymous) server session; required before register, verify
         OTP, resend OTP, login, and all other unsafe methods. Fetch again after login/session regeneration.
       security: []
       responses:
@@ -64,6 +64,11 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/RegisterInput'
+            example:
+              fullName: Demo Customer
+              email: demo.customer@example.com
+              phone: '+963912345678'
+              password: 'LocalDemoPass123!'
       responses:
         '201':
           description: 'Created: unverified customer account; an OTP was issued by the backend.'
@@ -73,6 +78,12 @@ paths:
                 $ref: '#/components/schemas/AuthResponse'
         '400':
           description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403': &csrfRejected
+          description: Missing or invalid session-bound CSRF token (CSRF_TOKEN_INVALID).
           content:
             application/json:
               schema:
@@ -107,6 +118,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/VerifyOtpInput'
+            example:
+              email: demo.customer@example.com
+              otp: '482910'
       responses:
         '200':
           description: Email verified.
@@ -120,6 +134,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+        '403': *csrfRejected
         '409':
           description: Email already verified.
           content:
@@ -138,8 +153,7 @@ paths:
       - Auth
       summary: Resend email activation OTP
       operationId: resendEmailOtp
-      description: 'The current route returns 404 for unknown accounts and 400 for verified accounts. The target
-        contract calls for a generic response and cooldown with per-email/IP rate limiting.
+      description: 'Returns a generic acknowledgment. Apply a cooldown per eligible email and a request limit per IP.
         Endpoint URI: /api/v1/auth/resend-otp.'
       security: []
       parameters:
@@ -150,6 +164,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ResendOtpInput'
+            example:
+              email: demo.customer@example.com
       responses:
         '200':
           description: Generic acknowledgment; do not reveal account existence.
@@ -163,6 +179,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+        '403': *csrfRejected
         '429':
           description: Rate limit exceeded.
           content:
@@ -187,6 +204,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AuthCredentials'
+            example:
+              email: demo.customer@example.com
+              password: 'LocalDemoPass123!'
       responses:
         '200':
           description: OK
@@ -213,7 +233,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: Email not verified (EMAIL_NOT_VERIFIED).
+          description: Email not verified (EMAIL_NOT_VERIFIED) or invalid CSRF token (CSRF_TOKEN_INVALID).
           content:
             application/json:
               schema:
@@ -260,6 +280,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+        '403': *csrfRejected
   /categories:
     get:
       tags:
@@ -1871,7 +1892,7 @@ components:
       name: X-CSRF-Token
       in: header
       required: true
-      description: CSRF token returned by GET /auth/csrf-token; send on POST, PATCH, DELETE requests (including
+      description: CSRF token returned by GET /auth/csrf-token; send on POST, PUT, PATCH, DELETE requests (including
         OTP endpoints). Session cookie must be included.
       schema:
         type: string
@@ -1970,7 +1991,7 @@ components:
           type: string
           minLength: 2
           maxLength: 150
-          example: سارة أحمد
+          example: Demo Customer
         email:
           type: string
           format: email
@@ -3391,6 +3412,6 @@ x-print-it-business-rules:
     client.
   customReorder: New SUBMITTED request from sourceRequestId only when corresponding CUSTOM order DELIVERED or CANCELLED;
     new quote required; source attachments copied safely.
-  authImplementationStatus: Session/cookie/CSRF/OTP resend implementation details PENDING confirmation by Auth teammate.
+  authImplementationStatus: See /api/docs for the implemented Auth behavior, including cookie attributes.
   noOrderHistory: No order_status_history table or GET status-history route in MVP.
   apiVersioning: URI remains /api/v1; document info.version is v1.3 contract revision.

@@ -1,22 +1,67 @@
 import {
+  BadRequestException,
   ValidationPipe,
   VersioningType,
   type INestApplication,
 } from '@nestjs/common';
 import { SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
+import type { ValidationError } from 'class-validator';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
+import { CsrfGuard } from './authentication/guards/csrf.guard.js';
 import { GlobalExceptionFilter } from './common/global.exception.filter.js';
 
-export async function configureHttp(app: INestApplication): Promise<void> {
+const validationCodes: Record<string, string> = {
+  whitelistValidation: 'UNEXPECTED_FIELD',
+  isString: 'INVALID_TYPE',
+  isEmail: 'INVALID_FORMAT',
+  matches: 'INVALID_FORMAT',
+  minLength: 'MIN_LENGTH',
+  maxLength: 'MAX_LENGTH',
+  bcryptPasswordLength: 'INVALID_FORMAT',
+};
+
+function validationFields(
+  errors: ValidationError[],
+  prefix = '',
+): Array<{ field: string; code: string; message: string }> {
+  return errors.flatMap(({ property, constraints, children }) => {
+    const field = prefix ? `${prefix}.${property}` : property;
+    return [
+      ...Object.entries(constraints ?? {}).map(([constraint, message]) => ({
+        field,
+        code: validationCodes[constraint] ?? 'INVALID_VALUE',
+        message,
+      })),
+      ...validationFields(children ?? [], field),
+    ];
+  });
+}
+
+export async function configureHttp(
+  app: INestApplication,
+  frontendUrl = 'http://localhost:3001',
+): Promise<void> {
+  app.enableCors({
+    origin: frontendUrl,
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    credentials: true,
+  });
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new GlobalExceptionFilter());
+  app.useGlobalGuards(new CsrfGuard());
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      exceptionFactory: (errors: ValidationError[]) =>
+        new BadRequestException({
+          code: 'VALIDATION_ERROR',
+          message: 'Validation failed',
+          details: { fields: validationFields(errors) },
+        }),
     }),
   );
 

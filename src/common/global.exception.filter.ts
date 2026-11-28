@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { STATUS_CODES } from 'node:http';
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -23,29 +24,46 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
-    let code = 'INTERNAL_SERVER_ERROR';
-    let message = 'Internal server error';
-    let details: any[] = [];
+    let code = HttpStatus[status] ?? 'HTTP_ERROR';
+    let message = STATUS_CODES[status] ?? 'Request failed';
+    let details: object = {};
 
     if (exception instanceof HttpException) {
       const exceptionResponse = exception.getResponse();
 
-      if (typeof exceptionResponse === 'string') {
+      if (status === HttpStatus.TOO_MANY_REQUESTS) {
+        code = 'RATE_LIMIT_EXCEEDED';
+      } else if (
+        status === HttpStatus.BAD_REQUEST &&
+        (exception.cause instanceof SyntaxError ||
+          exception.cause instanceof URIError)
+      ) {
+        message = 'Malformed request';
+      } else if (typeof exceptionResponse === 'string') {
         message = exceptionResponse;
       } else if (
         typeof exceptionResponse === 'object' &&
         exceptionResponse !== null
       ) {
-        const errorResponse = exceptionResponse as any;
+        const body = exceptionResponse as {
+          code?: unknown;
+          message?: unknown;
+          details?: unknown;
+        };
 
-        code = errorResponse.code ?? HttpStatus[status];
-        message = errorResponse.message ?? message;
-        details = errorResponse.details ?? [];
+        if (typeof body.code === 'string') code = body.code;
+        if (typeof body.message === 'string') message = body.message;
+        if (
+          body.details &&
+          typeof body.details === 'object' &&
+          !Array.isArray(body.details)
+        )
+          details = body.details;
       }
     }
 
     this.logger.error(
-      `[${request.method}] ${request.url} - ${status} - ${message}`,
+      `[${request.method}] ${request.path} - ${status} - ${code}`,
     );
 
     response.status(status).json({

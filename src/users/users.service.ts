@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { QueryFailedError, Raw, Repository } from 'typeorm';
+import { IsNull, QueryFailedError, Raw, Repository } from 'typeorm';
 import { UserRole } from './user-role.enum.js';
 import { User } from './user.entity.js';
 
@@ -76,15 +76,62 @@ export class UsersService {
     }
   }
 
-  /**
-   * Stores a hashed OTP and its expiry for the given user.
-   */
-  async saveOtp(
+  async issueOtpAfterDelivery(
     userId: string,
-    otpHash: string,
-    otpExpiresAt: Date,
+    { ttlMs, cooldownMs }: { ttlMs: number; cooldownMs?: number },
+    deliver: (email: string) => Promise<string>,
   ): Promise<void> {
-    await this.userRepository.update(userId, { otp: otpHash, otpExpiresAt });
+    await this.userRepository.manager.transaction(
+      'READ COMMITTED',
+      async (manager) => {
+        // Serialize issuers without locking the row against OTP verification during SMTP.
+        const lockKey = [`print-it:otp-issuance:${userId}`];
+        if (cooldownMs === undefined) {
+          await manager.query(
+            'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+            lockKey,
+          );
+        } else {
+          const [{ acquired }] = await manager.query<{ acquired: boolean }[]>(
+            'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired',
+            lockKey,
+          );
+          if (!acquired) return;
+        }
+
+        const users = manager.getRepository(User);
+        const eligible =
+          cooldownMs === undefined
+            ? { otp: IsNull(), otpExpiresAt: IsNull() }
+            : {
+                otpExpiresAt: Raw(
+                  (column) =>
+                    `(${column} IS NULL OR ${column} <= clock_timestamp() + :remainingMs * interval '1 millisecond')`,
+                  { remainingMs: ttlMs - cooldownMs },
+                ),
+              };
+        const user = await users
+          .createQueryBuilder('user')
+          .addSelect('user.otp')
+          .where({ id: userId, isVerified: false, ...eligible })
+          .getOne();
+        if (!user) return;
+
+        const otp = await deliver(user.email);
+        // Delivery can race with consumption. Replace only the hash we observed.
+        await users
+          .createQueryBuilder()
+          .update(User)
+          .set({
+            otp,
+            otpExpiresAt: () =>
+              "clock_timestamp() + :ttlMs * interval '1 millisecond'",
+          })
+          .where({ id: userId, isVerified: false, otp: user.otp ?? IsNull() })
+          .setParameter('ttlMs', ttlMs)
+          .execute();
+      },
+    );
   }
 
   /**
