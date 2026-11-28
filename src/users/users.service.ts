@@ -87,6 +87,26 @@ export class UsersService {
     await this.userRepository.update(userId, { otp: otpHash, otpExpiresAt });
   }
 
+  async saveResentOtp(
+    userId: string,
+    otpHash: string,
+    otpExpiresAt: Date,
+    cutoff: Date,
+  ): Promise<boolean> {
+    const result = await this.userRepository.update(
+      {
+        id: userId,
+        isVerified: false,
+        otpExpiresAt: Raw(
+          (column) => `(${column} IS NULL OR ${column} <= :cutoff)`,
+          { cutoff },
+        ),
+      },
+      { otp: otpHash, otpExpiresAt },
+    );
+    return result.affected === 1;
+  }
+
   /**
    * Loads a user by email including the OTP hash.
    */

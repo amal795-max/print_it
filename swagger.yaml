@@ -33,7 +33,54 @@ components:
       type: apiKey
       in: cookie
       name: sid
-      description: Session cookie set after sign-in. Deployments can configure its name with SESSION_NAME.
+      description: Signed HttpOnly session cookie, created at CSRF bootstrap and rotated on login. SameSite is Strict. Secure is enabled in production. The default name can be changed with SESSION_NAME.
+
+  parameters:
+    CsrfHeader:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Send the token from GET /auth/csrf-token with the matching session cookie. Fetch a fresh token after login.
+      schema:
+        type: string
+
+  responses:
+    InvalidAuthInput:
+      description: Invalid request body
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Validation failed
+              details:
+                fields:
+                  - field: email
+                    code: INVALID_FORMAT
+                    message: Invalid email address
+    CsrfRejected:
+      description: Missing or invalid session-bound CSRF token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: {code: CSRF_TOKEN_INVALID, message: Missing or invalid CSRF token, details: {}}
+    AuthRateLimited:
+      description: Request rate limit exceeded
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds until retry
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: {code: RATE_LIMIT_EXCEEDED, message: Too Many Requests, details: {}}
 
   schemas:
     ErrorResponse:
@@ -48,31 +95,32 @@ components:
               type: string
               example: VALIDATION_ERROR
             message:
-              oneOf:
-                - type: string
-                - type: array
-                  items:
-                    type: string
+              type: string
               example: Validation failed
             details:
-              type: array
-              items:
-                type: object
-                required: [field, message]
-                properties:
-                  field:
-                    type: string
-                    example: email
-                  message:
-                    type: string
-                    example: Invalid email
+              type: object
+              properties:
+                fields:
+                  type: array
+                  items:
+                    type: object
+                    required: [field, code, message]
+                    properties:
+                      field:
+                        type: string
+                      code:
+                        type: string
+                      message:
+                        type: string
       example:
         error:
           code: VALIDATION_ERROR
           message: Validation failed
           details:
-            - field: email
-              message: Invalid email
+            fields:
+              - field: email
+                code: INVALID_FORMAT
+                message: Invalid email
 
     UserRole:
       type: string
@@ -112,16 +160,12 @@ components:
               type: string
               format: date-time
 
-    RegistrationResponse:
+    AuthResponse:
       type: object
-      required: [message, email]
+      required: [user]
       properties:
-        message:
-          type: string
-          example: Registration successful. An OTP has been sent to your email.
-        email:
-          type: string
-          format: email
+        user:
+          $ref: '#/components/schemas/User'
 
     Material:
       type: object
@@ -389,15 +433,50 @@ components:
 
 paths:
   # ==================== AUTH ====================
+  /auth/csrf-token:
+    get:
+      tags: [Auth]
+      summary: Get the session-bound CSRF token
+      description: Send credentials to establish or reuse a session. Fetch a fresh token after login.
+      responses:
+        '200':
+          description: Session-bound token
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+            Set-Cookie:
+              description: Issued when a session is created; expiry can be refreshed for an existing session.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [csrfToken]
+                properties:
+                  csrfToken:
+                    type: string
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+
   /auth/register:
     post:
       tags: [Auth]
       summary: Create a customer account
       description: Creates an unverified customer and sends a verification code by email.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
       requestBody:
         required: true
         content:
           application/json:
+            example:
+              fullName: Demo Customer
+              email: customer@example.com
+              phone: '+963912345678'
+              password: 'LocalDemoPass123!'
             schema:
               type: object
               additionalProperties: false
@@ -406,39 +485,54 @@ paths:
                 fullName:
                   type: string
                   minLength: 2
+                  maxLength: 150
                 email:
                   type: string
                   format: email
+                  maxLength: 255
                 phone:
                   type: string
-                  minLength: 3
+                  minLength: 7
+                  maxLength: 20
                 password:
                   type: string
                   format: password
                   minLength: 8
+                  maxLength: 128
+                  description: Maximum 72 UTF-8 bytes due to bcrypt.
                   pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$'
       responses:
         '201':
-          description: The account was created and an OTP verification code was sent to the registered email address.
+          description: Customer created and verification code sent
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RegistrationResponse'
+                $ref: '#/components/schemas/AuthResponse'
         '400':
-          description: Invalid input data
+          $ref: '#/components/responses/InvalidAuthInput'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '409':
+          description: Email or phone is already in use
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Email or phone is already in use
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
         '503':
           description: The verification email could not be sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /auth/verify-otp:
     post:
       tags: [Auth]
       summary: Verify the registered email address using an OTP code
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
       requestBody:
         required: true
         content:
@@ -451,6 +545,7 @@ paths:
                 email:
                   type: string
                   format: email
+                  maxLength: 255
                 otp:
                   type: string
                   pattern: '^\d{6}$'
@@ -462,21 +557,35 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [message]
                 properties:
                   message:
                     type: string
                     example: Email verified successfully
         '400':
-          description: Invalid or expired OTP, or email already verified
+          description: Malformed request, invalid code, or expired code
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '409':
+          description: EMAIL_ALREADY_VERIFIED when the account is already verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
 
   /auth/resend-otp:
     post:
       tags: [Auth]
-      summary: Resend a new OTP to an unverified email address
+      summary: Request another email verification code
+      description: Valid requests receive the same acknowledgment. Delivery is attempted in the background for eligible accounts outside the 60-second cooldown.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
       requestBody:
         required: true
         content:
@@ -489,94 +598,10 @@ paths:
                 email:
                   type: string
                   format: email
-                  example: user@example.com
+                  maxLength: 255
       responses:
         '200':
-          description: A new OTP was generated and sent to the email address.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  message:
-                    type: string
-                    example: A new OTP has been sent to your email
-        '400':
-          description: Email is already verified
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: User not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
-          description: The verification email could not be sent
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-
-  /auth/login:
-    post:
-      tags: [Auth]
-      summary: Sign in and create a server-side session
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [email, password]
-              properties:
-                email:
-                  type: string
-                  format: email
-                password:
-                  type: string
-                  format: password
-                  minLength: 1
-      responses:
-        '200':
-          description: Login successful; the server sets the session cookie.
-          headers:
-            Set-Cookie:
-              description: HttpOnly session cookie used to authenticate subsequent requests.
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SessionUser'
-        '400':
-          description: Invalid input data
-        '401':
-          description: Invalid login credentials
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Email is not verified
-
-  /auth/logout:
-    post:
-      tags: [Auth]
-      summary: End the current session
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Session ended and the session cookie cleared.
-          headers:
-            Set-Cookie:
-              description: Clears the session cookie.
-              schema:
-                type: string
+          description: Generic acknowledgment
           content:
             application/json:
               schema:
@@ -585,9 +610,101 @@ paths:
                 properties:
                   message:
                     type: string
-                    example: Logged out successfully
+                    example: If the account is eligible, a verification code will be sent.
+        '400':
+          $ref: '#/components/responses/InvalidAuthInput'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in and rotate the session
+      description: Fetch a new CSRF token after login for subsequent write requests.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              email: customer@example.com
+              password: 'LocalDemoPass123!'
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 255
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '200':
+          description: Login successful and session cookie rotated
+          headers:
+            Set-Cookie:
+              description: Signed HttpOnly session cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/InvalidAuthInput'
+        '401':
+          description: Invalid login credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: CSRF_TOKEN_INVALID or EMAIL_NOT_VERIFIED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: End the current session
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Session ended and cookie cleared. No response body.
+          headers:
+            Set-Cookie:
+              description: Clears the session cookie.
+              schema:
+                type: string
         '401':
           description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: CSRF_TOKEN_INVALID or email not verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
 
   /auth/me:
     get:
@@ -604,6 +721,24 @@ paths:
                 $ref: '#/components/schemas/User'
         '401':
           description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Email is not verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
 
   /admin/users:
     get:

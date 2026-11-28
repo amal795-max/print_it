@@ -1,4 +1,4 @@
-import { IsString, MinLength } from 'class-validator';
+import { IsString, MaxLength, MinLength } from 'class-validator';
 import { PartialType } from '@nestjs/mapped-types';
 import { AuthEmail } from './auth-email.decorator.js';
 import { RegisterDto } from './register.dto.js';
@@ -8,7 +8,8 @@ export class LoginDto {
   email!: string;
 
   @IsString()
-  @MinLength(1, { message: 'Password is required' })
+  @MinLength(8)
+  @MaxLength(128)
   password!: string;
 }
 

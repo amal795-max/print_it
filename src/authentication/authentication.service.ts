@@ -23,8 +23,8 @@ export interface AuthMessage {
   message: string;
 }
 
-export interface RegisterResult extends AuthMessage {
-  email: string;
+export interface AuthResponse {
+  user: PublicUser;
 }
 
 @Injectable()
@@ -39,14 +39,10 @@ export class AuthenticationService {
   /**
    * Registers a user and triggers OTP email verification.
    */
-  async register(dto: RegisterDto): Promise<RegisterResult> {
+  async register(dto: RegisterDto): Promise<AuthResponse> {
     const user = await this.usersService.create(dto);
     await this.otpService.issueForUser(user);
-    return {
-      message:
-        'Registration successful. An OTP has been sent to your email.',
-      email: user.email,
-    };
+    return { user: this.toPublicUser(user) };
   }
 
   /**
@@ -66,7 +62,7 @@ export class AuthenticationService {
   /**
    * Validates credentials, regenerates the session, and stores the user payload.
    */
-  async login(dto: LoginDto, request: Request): Promise<SessionUser> {
+  async login(dto: LoginDto, request: Request): Promise<AuthResponse> {
     const user = await this.usersService.findByEmailWithPassword(dto.email);
     const valid =
       user !== null &&
@@ -77,9 +73,10 @@ export class AuthenticationService {
     }
 
     if (!user.isVerified) {
-      throw new ForbiddenException(
-        'Email is not verified. Complete OTP verification first.',
-      );
+      throw new ForbiddenException({
+        code: 'EMAIL_NOT_VERIFIED',
+        message: 'Email is not verified. Complete OTP verification first.',
+      });
     }
 
     await this.regenerateSession(request);
@@ -87,7 +84,7 @@ export class AuthenticationService {
     const sessionUser = this.toSessionUser(user);
     request.session.user = sessionUser;
     this.logger.log(`User logged in: ${user.id}`);
-    return sessionUser;
+    return { user: this.toPublicUser(user) };
   }
 
   /**

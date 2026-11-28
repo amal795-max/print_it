@@ -30,15 +30,10 @@ describe('AuthenticationController', () => {
       phone: '+14155552671',
       password: 'Str0ng!Pass',
     };
-    authenticationService.register.mockResolvedValue({
-      message: 'Registration successful. An OTP has been sent to your email.',
-      email: dto.email,
-    });
+    const result = { user: { email: dto.email } };
+    authenticationService.register.mockResolvedValue(result);
 
-    await expect(controller.register(dto)).resolves.toEqual({
-      message: 'Registration successful. An OTP has been sent to your email.',
-      email: dto.email,
-    });
+    await expect(controller.register(dto)).resolves.toEqual(result);
     expect(authenticationService.register).toHaveBeenCalledWith(dto);
   });
 });

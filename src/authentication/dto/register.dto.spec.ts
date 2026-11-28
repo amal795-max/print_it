@@ -68,6 +68,21 @@ describe('RegisterDto', () => {
     expect(errors.map(({ property }) => property)).toContain('password');
   });
 
+  it('rejects inputs that bcrypt would silently truncate', async () => {
+    const errors = await validate(
+      createDto({ password: 'Fixture1!' + 'é'.repeat(32) }),
+    );
+    expect(errors).toContainEqual(
+      expect.objectContaining({
+        property: 'password',
+        constraints: {
+          bcryptPasswordLength:
+            'Password must be valid UTF-8 and at most 72 bytes',
+        },
+      }),
+    );
+  });
+
   it('rejects a client-supplied admin role', async () => {
     const payload = { ...createDto(), role: UserRole.ADMIN };
 

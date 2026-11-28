@@ -1,98 +1,421 @@
+import { MailerService } from '@nestjs-modules/mailer';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import * as bcrypt from 'bcrypt';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { AdminController } from './authentication/admin.controller.js';
 import { AuthenticationController } from './authentication/authentication.controller.js';
 import { AuthenticationService } from './authentication/authentication.service.js';
+import { OtpService } from './authentication/otp/otp.service.js';
+import { createSessionMiddleware } from './config/session.config.js';
 import { configureHttp } from './http.config.js';
+import { UserRole } from './users/user-role.enum.js';
+import { UsersService } from './users/users.service.js';
 
-describe('HTTP API v1', () => {
-  const registration = {
-    fullName: 'Jane Doe',
-    email: 'user@example.com',
-    phone: '+14155552671',
-    password: 'Str0ng!Pass',
-  };
-  const registrationResult = {
-    message: 'Registration successful',
-    email: registration.email,
-  };
-  const register = vi.fn().mockResolvedValue(registrationResult);
+const frontend = 'http://localhost:3100';
+const registration = {
+  fullName: 'Jane Doe',
+  email: 'customer@example.com',
+  phone: '+14155552671',
+  password: 'FixtureStrong1!',
+};
+
+const publicUser = {
+  id: '11111111-1111-1111-1111-111111111111',
+  fullName: registration.fullName,
+  email: registration.email,
+  phone: registration.phone,
+  role: UserRole.CUSTOMER,
+  isVerified: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+const users = {
+  create: vi.fn(),
+  saveOtp: vi.fn(),
+  saveResentOtp: vi.fn(),
+  findByEmail: vi.fn(),
+  findByEmailWithOtp: vi.fn(),
+  consumeOtp: vi.fn(),
+  findByEmailWithPassword: vi.fn(),
+  validatePassword: vi.fn(),
+  findByIdOrFail: vi.fn(),
+};
+const sendMail = vi.fn();
+const genericAck = {
+  message: 'If the account is eligible, a verification code will be sent.',
+};
+const csrfError = {
+  error: {
+    code: 'CSRF_TOKEN_INVALID',
+    message: 'Missing or invalid CSRF token',
+    details: {},
+  },
+};
+const csrfPath = '/api/v1/auth/csrf-token';
+
+describe('HTTP API v1 Auth', () => {
   let app: INestApplication;
+  let otpHash: string;
 
   beforeAll(async () => {
+    otpHash = await bcrypt.hash('123456', 4);
+  });
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    vi.stubEnv('SESSION_NAME', 'sid');
+    users.create.mockResolvedValue({ ...publicUser, passwordHash: 'hidden' });
+    users.findByEmailWithPassword.mockResolvedValue({
+      ...publicUser,
+      isVerified: true,
+      passwordHash: 'hidden',
+    });
+    users.validatePassword.mockResolvedValue(true);
+    users.findByIdOrFail.mockResolvedValue({ ...publicUser, isVerified: true });
+    users.findByEmail.mockResolvedValue(null);
+    users.findByEmailWithOtp.mockResolvedValue({
+      ...publicUser,
+      otp: otpHash,
+      otpExpiresAt: new Date(Date.now() + 60_000),
+    });
+    users.consumeOtp.mockResolvedValue(true);
+    users.saveResentOtp.mockResolvedValue(true);
+    sendMail.mockResolvedValue(undefined);
+
     const module = await Test.createTestingModule({
+      imports: [
+        ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }]),
+      ],
       controllers: [AuthenticationController, AdminController],
       providers: [
-        {
-          provide: AuthenticationService,
-          useValue: {
-            register,
-            verifyOtp: vi
-              .fn()
-              .mockResolvedValue({ message: 'Email verified successfully' }),
-            resendOtp: vi
-              .fn()
-              .mockResolvedValue({
-                message: 'A new OTP has been sent to your email',
-              }),
-            login: vi.fn().mockResolvedValue({ email: registration.email }),
-          },
-        },
+        AuthenticationService,
+        OtpService,
+        { provide: UsersService, useValue: users },
+        { provide: MailerService, useValue: { sendMail } },
+        { provide: APP_GUARD, useClass: ThrottlerGuard },
       ],
     }).compile();
+
     app = module.createNestApplication({ logger: false });
-    await configureHttp(app);
+    app.use(
+      await createSessionMiddleware(
+        new ConfigService({
+          SESSION_STORE: 'memory',
+          SESSION_NAME: 'sid',
+          SESSION_SECRET: 'http-test-session-only',
+          SESSION_MAX_AGE: '86400000',
+          NODE_ENV: 'test',
+        }),
+      ),
+    );
+    await configureHttp(app, frontend);
     await app.init();
   });
 
-  afterAll(async () => {
+  afterEach(async () => {
     await app?.close();
+    vi.unstubAllEnvs();
   });
 
-  it('registers under /api/v1 and rejects role before calling the service', async () => {
-    const http = request(app.getHttpServer());
-    await http
-      .post('/api/v1/auth/register')
-      .send(registration)
-      .expect(201, registrationResult);
-    expect(register).toHaveBeenCalledExactlyOnceWith(registration);
+  async function bootstrap(agent: ReturnType<typeof request.agent>) {
+    return agent.get(csrfPath).set('Origin', frontend).expect(200);
+  }
 
-    const rejected = await http
-      .post('/api/v1/auth/register')
-      .send({ ...registration, role: 'ADMIN' })
-      .expect(400);
-    expect(rejected.body.error.message).toContain(
-      'property role should not exist',
+  it('serves credentialed CORS preflight without issuing a session and persists the bootstrap token', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const preflight = await agent
+      .options('/api/v1/auth/register')
+      .set('Origin', frontend)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type,x-csrf-token')
+      .expect(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe(frontend);
+    expect(preflight.headers['access-control-allow-credentials']).toBe('true');
+    expect(preflight.headers['access-control-allow-headers']).toContain(
+      'x-csrf-token',
     );
-    expect(register).toHaveBeenCalledTimes(1);
+    expect(preflight.headers['set-cookie']).toBeUndefined();
 
-    await http.post('/api/auth/register').send(registration).expect(404);
-    await http.post('/api/v1/v1/auth/register').send(registration).expect(404);
+    const response = await bootstrap(agent);
+    expect(response.headers['access-control-allow-origin']).toBe(frontend);
+    expect(response.headers['access-control-allow-credentials']).toBe('true');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['set-cookie'][0]).toMatch(
+      /^sid=.*; Path=\/; Expires=.*; HttpOnly; SameSite=Strict$/,
+    );
+    expect(response.body.csrfToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await bootstrap(agent)).body).toEqual(response.body);
   });
 
-  it('routes OTP, login, and protected requests through the v1 controllers', async () => {
-    const http = request(app.getHttpServer());
+  it('rejects missing, invalid, and cross-session tokens before Auth side effects', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const other = request.agent(app.getHttpServer());
+    const {
+      body: { csrfToken },
+    } = await bootstrap(other);
+    await bootstrap(agent);
+    for (const path of [
+      'register',
+      'verify-otp',
+      'resend-otp',
+      'login',
+      'logout',
+    ]) {
+      await agent
+        .post('/api/v1/auth/' + path)
+        .send(registration)
+        .expect(403, csrfError);
+    }
+    await agent
+      .post('/api/v1/auth/register')
+      .set('X-CSRF-Token', 'invalid')
+      .send(registration)
+      .expect(403, csrfError);
+    await agent
+      .post('/api/v1/auth/register')
+      .set('X-CSRF-Token', csrfToken)
+      .send(registration)
+      .expect(403, csrfError);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .set('X-CSRF-Token', csrfToken)
+      .send(registration)
+      .expect(403, csrfError);
+    for (const operation of Object.values(users))
+      expect(operation).not.toHaveBeenCalled();
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it('registers a customer and returns structured validation errors without invoking the service', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const {
+      body: { csrfToken },
+    } = await bootstrap(agent);
+    await agent
+      .post('/api/v1/auth/register')
+      .set('X-CSRF-Token', csrfToken)
+      .send(registration)
+      .expect(201, { user: publicUser });
+    expect(users.create).toHaveBeenCalledExactlyOnceWith(registration);
+    expect(sendMail).toHaveBeenCalledOnce();
+    await agent
+      .post('/api/v1/auth/register')
+      .set('X-CSRF-Token', csrfToken)
+      .send({ ...registration, role: 'ADMIN' })
+      .expect(400, {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Validation failed',
+          details: {
+            fields: [
+              {
+                field: 'role',
+                code: 'UNEXPECTED_FIELD',
+                message: 'property role should not exist',
+              },
+            ],
+          },
+        },
+      });
+    expect(users.create).toHaveBeenCalledTimes(1);
+    await agent.get('/api/v1/auth/me').expect(401);
+    await agent.get('/api/v1/admin/users').expect(401);
+    await agent.post('/api/auth/register').send(registration).expect(404);
+    await agent.post('/api/v1/v1/auth/register').send(registration).expect(404);
+  });
+
+  it('rotates the login session and token, then logs out with an empty 204', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const initial = await bootstrap(agent);
+    const token = initial.body.csrfToken;
     const { email, password } = registration;
-    await http
-      .post('/api/v1/auth/verify-otp')
-      .send({ email, otp: '123456' })
-      .expect(200);
-    await http.post('/api/v1/auth/resend-otp').send({ email }).expect(200);
-    await http.post('/api/v1/auth/login').send({ email, password }).expect(200);
-    await http.post('/api/v1/auth/logout').expect(401);
-    await http.get('/api/v1/auth/me').expect(401);
-    await http.get('/api/v1/admin/users').expect(401);
-    await http.get('/api/v1/auth/csrf-token').expect(404);
+    await agent
+      .post('/api/v1/auth/logout')
+      .set('X-CSRF-Token', token)
+      .expect(401);
+    const login = await agent
+      .post('/api/v1/auth/login')
+      .set('X-CSRF-Token', token)
+      .send({ email, password })
+      .expect(200, { user: { ...publicUser, isVerified: true } });
+    expect(login.headers['set-cookie'][0].split(';')[0]).not.toBe(
+      initial.headers['set-cookie'][0].split(';')[0],
+    );
+    await agent
+      .post('/api/v1/auth/logout')
+      .set('X-CSRF-Token', token)
+      .expect(403, csrfError);
+    await agent
+      .get('/api/v1/auth/me')
+      .expect(200, { ...publicUser, isVerified: true });
+    await agent.get('/api/v1/admin/users').expect(403);
+    const {
+      body: { csrfToken },
+    } = await bootstrap(agent);
+    expect(csrfToken).not.toBe(token);
+    const logout = await agent
+      .post('/api/v1/auth/logout')
+      .set('X-CSRF-Token', csrfToken)
+      .expect(204);
+    expect(logout.text).toBe('');
+    expect(logout.headers['set-cookie'][0]).toMatch(/^sid=;/);
+    await agent.get('/api/v1/auth/me').expect(401);
   });
 
-  it('serves Swagger at /api/docs with v1 paths and the registration contract', async () => {
-    const http = request(app.getHttpServer());
-    await http.get('/api/docs').expect(200);
-    await http.get('/api/v1/docs').expect(404);
-    const { body } = await http.get('/api/docs-json').expect(200);
+  it('returns the documented login and OTP errors without weakening single-use OTP', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const {
+      body: { csrfToken },
+    } = await bootstrap(agent);
+    const { email, password } = registration;
+    users.findByEmailWithPassword.mockResolvedValueOnce(publicUser);
+    const noLogin = await agent
+      .post('/api/v1/auth/login')
+      .set('X-CSRF-Token', csrfToken)
+      .send({ email, password })
+      .expect(403);
+    expect(noLogin.body.error.code).toBe('EMAIL_NOT_VERIFIED');
+    const verify = (otp: string) =>
+      agent
+        .post('/api/v1/auth/verify-otp')
+        .set('X-CSRF-Token', csrfToken)
+        .send({ email, otp });
+    await verify('000000').expect(400);
+    expect(users.consumeOtp).not.toHaveBeenCalled();
+    await verify('123456').expect(200, {
+      message: 'Email verified successfully',
+    });
+    expect(users.consumeOtp).toHaveBeenCalledExactlyOnceWith(
+      publicUser.id,
+      otpHash,
+    );
+    users.findByEmailWithOtp.mockResolvedValue({
+      ...publicUser,
+      isVerified: true,
+      otp: null,
+    });
+    const repeat = await verify('123456').expect(409);
+    expect(repeat.body.error.code).toBe('EMAIL_ALREADY_VERIFIED');
+    expect(users.consumeOtp).toHaveBeenCalledOnce();
+  });
 
+  it('returns the same resend acknowledgment for unknown, verified, and eligible accounts', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const {
+      body: { csrfToken },
+    } = await bootstrap(agent);
+    users.findByEmail.mockImplementation(async (email: string) => {
+      if (email === 'unknown@example.com') return null;
+      return {
+        ...publicUser,
+        email,
+        isVerified: email === 'verified@example.com',
+      };
+    });
+    for (const email of [
+      'unknown@example.com',
+      'verified@example.com',
+      registration.email,
+    ]) {
+      await agent
+        .post('/api/v1/auth/resend-otp')
+        .set('X-CSRF-Token', csrfToken)
+        .send({ email })
+        .expect(200, genericAck);
+    }
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledOnce());
+    expect(users.saveResentOtp).toHaveBeenCalledOnce();
+    const [, , expiry, cutoff] = users.saveResentOtp.mock.calls[0];
+    expect(expiry.getTime() - cutoff.getTime()).toBe(60_000);
+  });
+
+  it('acknowledges resend even during cooldown or mail failure', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const {
+      body: { csrfToken },
+    } = await bootstrap(agent);
+    users.findByEmail.mockResolvedValue(publicUser);
+    users.saveResentOtp.mockResolvedValueOnce(false);
+    sendMail.mockRejectedValueOnce(new Error('transport unavailable'));
+    const resend = () =>
+      agent
+        .post('/api/v1/auth/resend-otp')
+        .set('X-CSRF-Token', csrfToken)
+        .send({ email: registration.email });
+    await resend().expect(200, genericAck);
+    await vi.waitFor(() => expect(users.saveResentOtp).toHaveBeenCalledOnce());
+    expect(sendMail).not.toHaveBeenCalled();
+    await resend().expect(200, genericAck);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledOnce());
+  });
+
+  it('acknowledges resend without waiting for account lookup or delivery', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const {
+      body: { csrfToken },
+    } = await bootstrap(agent);
+    let finishLookup!: (result: null) => void;
+    users.findByEmail.mockReturnValue(
+      new Promise<null>((resolve) => {
+        finishLookup = resolve;
+      }),
+    );
+
+    try {
+      await agent
+        .post('/api/v1/auth/resend-otp')
+        .set('X-CSRF-Token', csrfToken)
+        .send({ email: registration.email })
+        .timeout({ response: 2000 })
+        .expect(200, genericAck);
+      expect(users.findByEmail).toHaveBeenCalledOnce();
+      expect(sendMail).not.toHaveBeenCalled();
+    } finally {
+      finishLookup(null);
+    }
+  });
+
+  it('preserves retry headers and serializes real throttler failures as 429', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const {
+      body: { csrfToken },
+    } = await bootstrap(agent);
+    const resend = () =>
+      agent
+        .post('/api/v1/auth/resend-otp')
+        .set('X-CSRF-Token', csrfToken)
+        .send({ email: registration.email });
+    for (let attempt = 0; attempt < 3; attempt++)
+      await resend().expect(200, genericAck);
+    const limited = await resend().expect(429, {
+      error: {
+        code: 'RATE_LIMIT_EXCEEDED',
+        message: 'Too Many Requests',
+        details: {},
+      },
+    });
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    expect(users.findByEmail).toHaveBeenCalledTimes(3);
+  });
+
+  it('serves Swagger with usable examples and the implemented Auth contract', async () => {
+    const agent = request.agent(app.getHttpServer());
+    await agent.get('/api/docs').expect(200);
+    await agent.get('/api/v1/docs').expect(404);
+    const { body } = await agent.get('/api/docs-json').expect(200);
     expect(body.servers).toEqual([expect.objectContaining({ url: '/api/v1' })]);
     expect(
       Object.fromEntries(
@@ -102,6 +425,7 @@ describe('HTTP API v1', () => {
         ]),
       ),
     ).toEqual({
+      '/auth/csrf-token': ['get'],
       '/auth/register': ['post'],
       '/auth/verify-otp': ['post'],
       '/auth/resend-otp': ['post'],
@@ -110,22 +434,55 @@ describe('HTTP API v1', () => {
       '/auth/me': ['get'],
       '/admin/users': ['get'],
     });
+    const at = (path: string) => body.paths['/auth/' + path].post;
+    const register = at('register').requestBody.content['application/json'];
+    const login = at('login').requestBody.content['application/json'];
+    expect(Object.keys(register.example).sort()).toEqual([
+      'email',
+      'fullName',
+      'password',
+      'phone',
+    ]);
+    expect(Object.keys(login.example).sort()).toEqual(['email', 'password']);
+    expect(register.schema.additionalProperties).toBe(false);
+    expect(register.schema.properties).not.toHaveProperty('role');
+    expect(login.example.password).toBe(register.example.password);
+    expect(register.schema.properties.password).not.toHaveProperty('default');
+    expect(login.schema.properties.password).not.toHaveProperty('default');
     expect(
-      body.paths['/auth/register'].post.requestBody.content['application/json']
-        .schema,
-    ).toMatchObject({
-      additionalProperties: false,
-      required: ['fullName', 'email', 'phone', 'password'],
-      properties: {
-        fullName: expect.any(Object),
-        email: expect.any(Object),
-        phone: expect.any(Object),
-        password: expect.any(Object),
-      },
-    });
-    expect(
-      body.paths['/auth/register'].post.requestBody.content['application/json']
-        .schema.properties,
-    ).not.toHaveProperty('role');
+      at('register').responses['201'].content['application/json'].schema.$ref,
+    ).toBe('#/components/schemas/AuthResponse');
+    expect(at('verify-otp').responses).toHaveProperty('409');
+    expect(Object.keys(at('resend-otp').responses).sort()).toEqual([
+      '200',
+      '400',
+      '403',
+      '429',
+    ]);
+    expect(at('logout').responses['204']).not.toHaveProperty('content');
+    for (const path of [
+      'register',
+      'verify-otp',
+      'resend-otp',
+      'login',
+      'logout',
+    ]) {
+      expect(at(path).parameters).toContainEqual({
+        $ref: '#/components/parameters/CsrfHeader',
+      });
+    }
+    const {
+      body: { csrfToken },
+    } = await bootstrap(agent);
+    await agent
+      .post('/api/v1/auth/register')
+      .set('X-CSRF-Token', csrfToken)
+      .send(register.example)
+      .expect(201);
+    await agent
+      .post('/api/v1/auth/login')
+      .set('X-CSRF-Token', csrfToken)
+      .send(login.example)
+      .expect(200);
   });
 });

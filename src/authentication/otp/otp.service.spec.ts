@@ -28,7 +28,9 @@ describe('OtpService verification', () => {
   });
 
   beforeEach(() => {
-    usersService.findByEmailWithOtp.mockReset().mockResolvedValue(pendingUser());
+    usersService.findByEmailWithOtp
+      .mockReset()
+      .mockResolvedValue(pendingUser());
     usersService.consumeOtp.mockReset().mockResolvedValue(true);
   });
 
@@ -71,7 +73,13 @@ describe('OtpService verification', () => {
       isVerified: true,
     });
 
-    await expect(service.verify(dto)).rejects.toThrow('Invalid or expired OTP');
+    await expect(service.verify(dto)).rejects.toMatchObject({
+      status: 409,
+      response: {
+        code: 'EMAIL_ALREADY_VERIFIED',
+        message: 'Email is already verified',
+      },
+    });
     expect(usersService.consumeOtp).toHaveBeenCalledTimes(1);
   });
 

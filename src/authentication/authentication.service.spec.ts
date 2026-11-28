@@ -68,11 +68,12 @@ describe('AuthenticationService', () => {
 
     expect(usersService.create).toHaveBeenCalledWith(dto);
     expect(otpService.issueForUser).toHaveBeenCalledOnce();
-    expect(result).toEqual({
-      message:
-        'Registration successful. An OTP has been sent to your email.',
+    expect(result.user).toMatchObject({
       email: sampleUser.email,
+      isVerified: false,
+      createdAt: sampleUser.createdAt,
     });
+    expect(result.user).not.toHaveProperty('passwordHash');
   });
 
   it('logs in a verified user and stores the session', async () => {
@@ -93,7 +94,8 @@ describe('AuthenticationService', () => {
 
     expect(request.session.regenerate).toHaveBeenCalled();
     expect(request.session.user?.isVerified).toBe(true);
-    expect(result.id).toBe(sampleUser.id);
+    expect(result.user.id).toBe(sampleUser.id);
+    expect(result.user).not.toHaveProperty('passwordHash');
   });
 
   it('rejects login when the email is not verified', async () => {
