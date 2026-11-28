@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { UserFavoriteProduct } from '../catalog/user-favorite-product.entity.js';
 import { User } from '../users/user.entity.js';
 import { foundationEntities } from './foundation-entities.js';
 
@@ -40,10 +41,16 @@ describe('database foundation metadata', () => {
     await dataSource.loadMetadata();
   });
 
-  it('registers exactly twelve tables and maps the approved database columns', () => {
+  it('registers exactly thirteen tables and preserves the existing column mappings', () => {
     expect(
       dataSource.entityMetadatas.map((metadata) => metadata.tableName).sort(),
-    ).toEqual(['users', ...Object.keys(expectedColumns)].sort());
+    ).toEqual(
+      [
+        'users',
+        'user_favorite_products',
+        ...Object.keys(expectedColumns),
+      ].sort(),
+    );
 
     for (const [table, columns] of Object.entries(expectedColumns)) {
       const metadata = dataSource.getMetadata(table);
@@ -59,6 +66,45 @@ describe('database foundation metadata', () => {
         }),
       ]);
     }
+  });
+
+  it('maps Favorites to a composite UUID key with a creation timestamp and product index', () => {
+    const favorites = dataSource.getMetadata(UserFavoriteProduct);
+    expect(favorites.tableName).toBe('user_favorite_products');
+    expect(favorites.columns.map(({ databaseName }) => databaseName)).toEqual([
+      'user_id',
+      'product_id',
+      'created_at',
+    ]);
+    expect(favorites.primaryColumns).toEqual(
+      ['user_id', 'product_id'].map((databaseName) =>
+        expect.objectContaining({
+          databaseName,
+          type: 'uuid',
+          isNullable: false,
+          isGenerated: false,
+          primaryKeyConstraintName: 'user_favorite_products_pkey',
+        }),
+      ),
+    );
+    const createdAt = favorites.findColumnWithPropertyName('createdAt');
+    expect(createdAt).toMatchObject({
+      type: 'timestamptz',
+      isNullable: false,
+      isCreateDate: true,
+    });
+    expect(dataSource.driver.normalizeDefault(createdAt!)).toBe('now()');
+    expect(favorites.indices).toEqual([
+      expect.objectContaining({
+        name: 'user_favorite_products_product_idx',
+        columns: [expect.objectContaining({ databaseName: 'product_id' })],
+        isUnique: false,
+      }),
+    ]);
+    expect(favorites.foreignKeys.map(({ name }) => name).sort()).toEqual([
+      'user_favorite_products_product_id_fkey',
+      'user_favorite_products_user_id_fkey',
+    ]);
   });
 
   it('resolves all foreign keys and their delete actions', () => {
@@ -78,6 +124,8 @@ describe('database foundation metadata', () => {
         ['products', 'category_id', 'categories', 'id', 'SET NULL'],
         ['product_variants', 'product_id', 'products', 'id', 'RESTRICT'],
         ['product_images', 'product_id', 'products', 'id', 'RESTRICT'],
+        ['user_favorite_products', 'user_id', 'users', 'id', 'CASCADE'],
+        ['user_favorite_products', 'product_id', 'products', 'id', 'CASCADE'],
         ['custom_requests', 'customer_id', 'users', 'id', 'RESTRICT'],
         [
           'custom_requests',
