@@ -10,7 +10,7 @@ import {
   PrimaryColumn,
   type Relation,
 } from 'typeorm';
-import { Category } from '../categories/entities/category.entity.js';
+import { Category } from './categories/entities/category.entity.js';
 import type { ProductImage } from './product-image.entity.js';
 import type { ProductVariant } from './product-variant.entity.js';
 

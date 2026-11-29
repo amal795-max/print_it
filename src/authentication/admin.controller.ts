@@ -1,5 +1,5 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
-import { UserRole } from '../users/user-role.enum.js';
+import { UserRole } from './roles/user-role.enum.js';
 import { AuthenticationService } from './authentication.service.js';
 import { AuthGuard } from './guards/auth.guard.js';
 import { Roles } from './roles/roles.decorator.js';

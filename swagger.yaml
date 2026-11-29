@@ -18,6 +18,8 @@ tags:
     description: Sign in, account creation, session management, and permissions
   - name: Users & Roles
     description: Profile management for customers and administrators
+  - name: Catalog
+    description: Product categories and catalog browsing
 
 components:
   securitySchemes:
@@ -115,6 +117,28 @@ components:
       type: string
       enum: [CUSTOMER, ADMIN]
       example: CUSTOMER
+
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Home Decor
+        slug:
+          type: string
+          example: home-decor
+        isActive:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
 
     SessionUser:
       type: object
@@ -489,3 +513,144 @@ paths:
           description: Authentication required
         '403':
           description: A verified administrator session is required
+
+  /categories:
+    get:
+      tags: [Catalog]
+      summary: List product categories
+      parameters:
+        - in: query
+          name: activeOnly
+          schema:
+            type: string
+            enum: ['true', 'false']
+          description: When true, returns only active categories
+      responses:
+        '200':
+          description: Category list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+    post:
+      tags: [Catalog]
+      summary: Create a product category (ADMIN)
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name:
+                  type: string
+                  example: Home Decor
+                slug:
+                  type: string
+                  example: home-decor
+                isActive:
+                  type: boolean
+                  default: true
+      responses:
+        '201':
+          description: Category created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '401':
+          description: Authentication required
+        '403':
+          description: Admin role or CSRF required
+        '409':
+          description: Category slug is already in use
+
+  /categories/{id}:
+    get:
+      tags: [Catalog]
+      summary: Get a category by id
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Category
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '404':
+          description: Category not found
+    patch:
+      tags: [Catalog]
+      summary: Update a category (ADMIN)
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                isActive:
+                  type: boolean
+      responses:
+        '200':
+          description: Category updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '401':
+          description: Authentication required
+        '403':
+          description: Admin role or CSRF required
+        '404':
+          description: Category not found
+        '409':
+          description: Category slug is already in use
+    delete:
+      tags: [Catalog]
+      summary: Delete a category (ADMIN)
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Category deleted
+        '401':
+          description: Authentication required
+        '403':
+          description: Admin role or CSRF required
+        '404':
+          description: Category not found

@@ -70,7 +70,10 @@ export async function configureHttp(
   // The legacy file also contains proposed routes that this app does not serve.
   document.paths = Object.fromEntries(
     Object.entries(document.paths).filter(
-      ([path]) => path.startsWith('/auth/') || path === '/admin/users',
+      ([path]) =>
+        path.startsWith('/auth/') ||
+        path.startsWith('/categories') ||
+        path === '/admin/users',
     ),
   );
   SwaggerModule.setup('docs', app, document, { useGlobalPrefix: true });
