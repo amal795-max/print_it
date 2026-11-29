@@ -1,14 +1,21 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { AuthenticationService } from './authentication.service.js';
+import { UsersModule } from '../users/users.module.js';
+import { AdminController } from './admin.controller.js';
 import { AuthenticationController } from './authentication.controller.js';
-import { User } from './entities/user.entity.js';
+import { AuthenticationService } from './authentication.service.js';
+import { AuthGuard } from './guards/auth.guard.js';
+import { OtpService } from './otp/otp.service.js';
 import { RolesGuard } from './roles/roles.guard.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([User])],
-  controllers: [AuthenticationController],
-  providers: [AuthenticationService, RolesGuard],
-  exports: [RolesGuard],
+  imports: [UsersModule],
+  controllers: [AuthenticationController, AdminController],
+  providers: [
+    AuthenticationService,
+    OtpService,
+    AuthGuard,
+    RolesGuard,
+  ],
+  exports: [AuthenticationService, UsersModule, AuthGuard, RolesGuard],
 })
 export class AuthenticationModule {}

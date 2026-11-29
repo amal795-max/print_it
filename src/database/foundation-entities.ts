@@ -1,0 +1,27 @@
+import { Category } from '../catalog/category.entity.js';
+import { Product } from '../catalog/product.entity.js';
+import { ProductImage } from '../catalog/product-image.entity.js';
+import { ProductVariant } from '../catalog/product-variant.entity.js';
+import { UserFavoriteProduct } from '../catalog/user-favorite-product.entity.js';
+import { CustomRequest } from '../custom-requests/custom-request.entity.js';
+import { RequestAttachment } from '../custom-requests/request-attachment.entity.js';
+import { OrderItemReview } from '../orders/order-item-review.entity.js';
+import { OrderItem } from '../orders/order-item.entity.js';
+import { Order } from '../orders/order.entity.js';
+import { PaymentAttempt } from '../payments/payment-attempt.entity.js';
+import { Quote } from '../quotes/quote.entity.js';
+
+export const foundationEntities = [
+  Category,
+  Product,
+  ProductVariant,
+  ProductImage,
+  UserFavoriteProduct,
+  CustomRequest,
+  RequestAttachment,
+  Quote,
+  Order,
+  OrderItem,
+  PaymentAttempt,
+  OrderItemReview,
+];

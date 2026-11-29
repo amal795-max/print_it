@@ -1,0 +1,3573 @@
+openapi: 3.0.3
+info:
+  title: Print It API
+  version: 1.4.0
+  description: 'Print It — B2C Arabic-first web MVP. API base remains /api/v1 (this file version is the contract
+    revision). Server-side sessions, session-bound CSRF tokens, and email OTP.
+    The current Auth implementation is documented at /api/docs. Catalog offers IN_STOCK or MADE_TO_ORDER variants,
+    browser-side cart, server-priced orders,
+    atomic stock deduction on successful mock payment. One quote per custom request, valid 7 days; quote includes
+    design/manufacturing in a SINGLE unit price and excludes delivery. Fixed delivery fee is added to Order once
+    when created; never supplied by client. All customer-facing money is a decimal STRING such as "150.00" denominated
+    in SYP (new Syrian pound); PostgreSQL NUMERIC(12,2). No customer-entered money, no order status history, one
+    review per Order Item. Custom reorder: a new SUBMITTED custom request may reference sourceRequestId from a DELIVERED
+    or CANCELLED custom order; never reuse an old quote. API contract only, not a claim that every route is implemented.
+    Breaking change from v1.2 — coordinate before merging.'
+  contact:
+    name: Print It Backend Team
+servers:
+- url: /api/v1
+  description: NestJS API, URI versioning
+tags:
+- name: Auth
+- name: Catalog
+- name: Favorites
+- name: Custom Requests
+- name: Quotes
+- name: Orders
+- name: Payments
+- name: Reviews
+- name: Admin - Catalog
+- name: Admin - Requests
+- name: Admin - Orders
+paths:
+  /auth/csrf-token:
+    get:
+      tags:
+      - Auth
+      summary: Get CSRF token and establish anonymous session
+      operationId: getCsrfToken
+      description: Obtain CSRF token bound to (possibly anonymous) server session; required before register, verify
+        OTP, resend OTP, login, and all other unsafe methods. Fetch again after login/session regeneration.
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfTokenResponse'
+  /auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Create customer account
+      operationId: register
+      description: 'Public registration: backend assigns CUSTOMER, creates isVerified=false, sends one-time email
+        OTP. Does not create authenticated session. Do not accept role from client. Endpoint URI: /api/v1/auth/register.'
+      security: []
+      parameters:
+      - &id001
+        $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterInput'
+            example:
+              fullName: Demo Customer
+              email: demo.customer@example.com
+              phone: '+963912345678'
+              password: 'LocalDemoPass123!'
+      responses:
+        '201':
+          description: 'Created: unverified customer account; an OTP was issued by the backend.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403': &csrfRejected
+          description: Missing or invalid session-bound CSRF token (CSRF_TOKEN_INVALID).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/verify-otp:
+    post:
+      tags:
+      - Auth
+      summary: Verify email using one-time OTP
+      operationId: verifyEmailOtp
+      description: 'Matches the teammate Auth contract: code sent at registration. Single-use, expires, rate-limited
+        and consumed atomically. Success enables isVerified=true. No session is issued by verification; customer
+        logs in afterward. Endpoint URI: /api/v1/auth/verify-otp.'
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyOtpInput'
+            example:
+              email: demo.customer@example.com
+              otp: '482910'
+      responses:
+        '200':
+          description: Email verified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpMessageResponse'
+        '400':
+          description: Invalid/expired OTP or malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403': *csrfRejected
+        '409':
+          description: Email already verified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Too many attempts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/resend-otp:
+    post:
+      tags:
+      - Auth
+      summary: Resend email activation OTP
+      operationId: resendEmailOtp
+      description: 'Returns a generic acknowledgment. Apply a cooldown per eligible email and a request limit per IP.
+        Endpoint URI: /api/v1/auth/resend-otp.'
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendOtpInput'
+            example:
+              email: demo.customer@example.com
+      responses:
+        '200':
+          description: Generic acknowledgment; do not reveal account existence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpMessageResponse'
+        '400':
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403': *csrfRejected
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Authenticate and create session cookie
+      operationId: login
+      description: Validate email/password, require verified email, then regenerate the session ID and set the
+        HttpOnly session cookie with SameSite=Strict for the same-site MVP. Secure is enabled in production.
+        Login invalidates the anonymous session's CSRF token. Fetch a fresh token afterward.
+      security: []
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthCredentials'
+            example:
+              email: demo.customer@example.com
+              password: 'LocalDemoPass123!'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Invalid credentials (without disclosing whether email or password was wrong).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Email not verified (EMAIL_NOT_VERIFIED) or invalid CSRF token (CSRF_TOKEN_INVALID).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/me:
+    get:
+      tags:
+      - Auth
+      summary: Current authenticated user
+      operationId: getMe
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: ''
+  /auth/logout:
+    post:
+      tags:
+      - Auth
+      summary: Destroy current session
+      operationId: logout
+      description: Destroy server session and clear cookie; frontend must forget cached CSRF token.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id001
+      responses:
+        '204':
+          description: No content
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403': *csrfRejected
+  /categories:
+    get:
+      tags:
+      - Catalog
+      summary: List active categories
+      operationId: listCategories
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryList'
+      description: ''
+  /products:
+    get:
+      tags:
+      - Catalog
+      summary: List active products with variants
+      operationId: listProducts
+      security: []
+      parameters:
+      - &id002
+        $ref: '#/components/parameters/Page'
+      - &id003
+        $ref: '#/components/parameters/Limit'
+      - name: categoryId
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: search
+        in: query
+        schema:
+          type: string
+          maxLength: 120
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: ''
+  /products/{id}:
+    get:
+      tags:
+      - Catalog
+      summary: Get published product and variants
+      operationId: getProduct
+      security: []
+      parameters:
+      - &id004
+        name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: ''
+  /favorites:
+    get:
+      tags:
+      - Favorites
+      summary: List my favorite products
+      operationId: listFavoriteProducts
+      description: |
+        Available to verified CUSTOMER and ADMIN sessions. The owner comes from the session.
+        Returns active products only, ordered by favorite creation time descending, then product UUID ascending.
+        Inactive products stay saved and reappear on reactivation. The total counts active favorites before
+        pagination. An empty list or a page beyond the last result returns 200 with an empty data array.
+        Only the page and limit query parameters are accepted, once each. CSRF is not required for this read.
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of the session user's favorite products.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteProductList'
+        '400':
+          description: Invalid, repeated, or unexpected query parameter (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: No authenticated session, including an expired session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: The session user's email is unverified (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /favorites/products/{productId}:
+    parameters:
+    - name: productId
+      in: path
+      required: true
+      description: Catalog product UUID.
+      schema:
+        type: string
+        format: uuid
+    put:
+      tags:
+      - Favorites
+      summary: Add a product to my favorites
+      operationId: addFavoriteProduct
+      description: |
+        Available to verified CUSTOMER and ADMIN sessions. The owner comes from the session.
+        Ensures an active product is saved. Repeated or concurrent successful PUTs for the same user and
+        product keep a single row and preserve its original creation time. Send no request body or query
+        parameters. Global CSRF validation runs before session authentication. Fetch a fresh token after login.
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: The active product is saved, including when it was already saved. No response body.
+        '400':
+          description: Invalid product UUID, unexpected request body, or unexpected query parameter (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: CSRF validation passed but there is no authenticated session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Missing or invalid session-bound CSRF token (CSRF_TOKEN_INVALID), or unverified email (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The product does not exist or is inactive (NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      tags:
+      - Favorites
+      summary: Remove a product from my favorites
+      operationId: removeFavoriteProduct
+      description: |
+        Available to verified CUSTOMER and ADMIN sessions. The owner comes from the session.
+        Removes the saved product regardless of its catalog visibility. Any valid product UUID that is
+        already absent from the user's favorites also returns 204, including when the product itself does
+        not exist. Send no request body or query parameters. Global CSRF validation runs before session
+        authentication. Fetch a fresh token after login.
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: The product is absent from the session user's favorites. No response body.
+        '400':
+          description: Invalid product UUID, unexpected request body, or unexpected query parameter (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: CSRF validation passed but there is no authenticated session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Missing or invalid session-bound CSRF token (CSRF_TOKEN_INVALID), or unverified email (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /custom-requests:
+    post:
+      tags:
+      - Custom Requests
+      summary: Create and submit custom request with photos
+      operationId: createCustomRequest
+      description: Create SUBMITTED directly (no DRAFT). For normal creation upload 1–5 photos, each <=10,485,760
+        bytes. For Reorder, sourceRequestId must point to a custom request from a DELIVERED or CANCELLED CUSTOM
+        order owned by the same customer. Server reuses/copies prior photos (1–5 combined), creates a NEW request
+        and later a NEW quote. Customer can change title/description/quantity/measurements before submission; old
+        quote never reused. Multipart measurementsJson is JSON string.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreateCustomMultipart'
+            encoding:
+              photos:
+                style: form
+                explode: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRequest'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          description: Payload too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '415':
+          description: Unsupported media type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    get:
+      tags:
+      - Custom Requests
+      summary: List my custom requests
+      operationId: listMyCustomRequests
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id003
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRequestList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: ''
+  /custom-requests/{id}:
+    get:
+      tags:
+      - Custom Requests
+      summary: Get own custom request
+      operationId: getMyCustomRequest
+      description: Also available to ADMIN under /admin/custom-requests/{id}.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRequest'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    patch:
+      tags:
+      - Custom Requests
+      summary: Complete missing information and resubmit
+      operationId: resubmitCustomRequest
+      description: Owner only, NEEDS_INFO only. Update supplied title, description, quantity, measurementsJson;
+        append photos and remove attachments by repeated removeAttachmentIds fields; server keeps 1–5 JPEG/PNG/WebP
+        images (max 10,485,760 bytes each) and changes status to SUBMITTED atomically.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResubmitCustomMultipart'
+            encoding:
+              photos:
+                style: form
+                explode: true
+              removeAttachmentIds:
+                style: form
+                explode: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRequest'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          description: Payload too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '415':
+          description: Unsupported media type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /custom-requests/{id}/attachments/{attachmentId}/content:
+    get:
+      tags:
+      - Custom Requests
+      summary: View private request photo
+      operationId: getCustomAttachmentContent
+      description: Returns a protected image stream. Avoid exposing storage keys or unguarded public URLs.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - name: attachmentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Image bytes; owner or ADMIN only
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /quotes/{id}:
+    get:
+      tags:
+      - Quotes
+      summary: Read my offer/quotation
+      operationId: getQuote
+      description: Effective status is EXPIRED if a SENT quote passed expiresAt even if a background job has not
+        run.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    patch:
+      tags:
+      - Quotes
+      summary: Accept or decline a quote
+      operationId: decideQuote
+      description: Only request owner may accept or decline SENT and unexpired quote. ACCEPTED requires shippingAddress,
+        creates ONE custom Order with shipping fee added by server at order creation, and an item with quote.unitPrice
+        × quantity; no repeat purchase. Idempotent repeated ACCEPTED returns same Order. DECLINED produces no order.
+        No city pre-pricing restriction.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteDecisionInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteDecisionResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /orders:
+    post:
+      tags:
+      - Orders
+      summary: Checkout browser cart and create catalog order
+      operationId: createCatalogOrder
+      description: 'Create a CATALOG order from browser cart: variantId and quantity only. Server applies SYP decimal
+        price snapshots and one FIXED shippingFee to the Order; never accept client prices. IN_STOCK check at checkout
+        does not reserve stock. Stock atomically deducted only during successful mock payment. Duplicate variant
+        IDs or idempotency key mismatch rejected.'
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id001
+      - &id005
+        $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCatalogOrderInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '200':
+          description: Idempotency replay of an already-created order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Insufficient IN_STOCK availability, conflicting idempotency key, or variant not orderable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    get:
+      tags:
+      - Orders
+      summary: List my orders
+      operationId: listMyOrders
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id003
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: ''
+  /orders/{id}:
+    get:
+      tags:
+      - Orders
+      summary: Get my order, items, tracking and review flags
+      operationId: getMyOrder
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: ''
+    patch:
+      tags:
+      - Orders
+      summary: Cancel my unpaid order
+      operationId: cancelMyUnpaidOrder
+      description: Only owner and only while PENDING_PAYMENT, before any successful payment. No refunds in v1; payment
+        and cancellation race must use transaction/row lock.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelOrderInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /orders/{id}/payment-attempts:
+    post:
+      tags:
+      - Payments
+      summary: Run immediate mock payment
+      operationId: createPaymentAttempt
+      description: Synchronous simulated payment. For SUCCESS, lock order and check all IN_STOCK items before atomic
+        stock deductions, create single succeeded attempt, and confirm Order in ONE database transaction. If insufficient
+        stock, rollback, return 409 OUT_OF_STOCK and do not create attempt. FAILURE creates FAILED attempt and leaves
+        Order PENDING_PAYMENT. Idempotency-Key replay never changes stock twice. Customer charged no real money.
+        amount equals order.total.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      - *id005
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MockPaymentInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentAttemptResult'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentAttemptResult'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Order status conflict OR stock unavailable at payment (error.code=OUT_OF_STOCK); transaction
+            rolls back without a payment attempt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    get:
+      tags:
+      - Payments
+      summary: List my mock payment attempts
+      operationId: listPaymentAttempts
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentAttemptList'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: ''
+  /order-items/{id}/reviews:
+    post:
+      tags:
+      - Reviews
+      summary: Review purchased order item after delivery
+      operationId: createOrderItemReview
+      description: Exactly one review per order item (UNIQUE order_item_id). Owner only; owning Order must be DELIVERED.
+        Applies to catalog and custom items.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReviewInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderItemReview'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /products/{id}/reviews:
+    get:
+      tags:
+      - Reviews
+      summary: List item reviews for product
+      operationId: getProductReviews
+      description: Public reviews for catalog OrderItems referencing a variant of this product, after delivered
+        orders only. Do not expose reviewer private data.
+      security: []
+      parameters:
+      - *id004
+      - *id002
+      - *id003
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/categories:
+    get:
+      tags:
+      - Admin - Catalog
+      summary: List all categories including inactive
+      operationId: adminListCategories
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryList'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+    post:
+      tags:
+      - Admin - Catalog
+      summary: Create category
+      operationId: adminCreateCategory
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCategoryInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+  /admin/categories/{id}:
+    patch:
+      tags:
+      - Admin - Catalog
+      summary: Update/disable category
+      operationId: adminPatchCategory
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCategoryInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+  /admin/products:
+    get:
+      tags:
+      - Admin - Catalog
+      summary: List all products including unpublished
+      operationId: adminListProducts
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id003
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProductList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+    post:
+      tags:
+      - Admin - Catalog
+      summary: Create unpublished catalog product
+      operationId: adminCreateProduct
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+  /admin/products/{id}:
+    get:
+      tags:
+      - Admin - Catalog
+      summary: Read product including unpublished
+      operationId: adminGetProduct
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+    patch:
+      tags:
+      - Admin - Catalog
+      summary: Update/publish/disable product
+      operationId: adminPatchProduct
+      description: 'Publishing requires >=1 active variant and >=1 image. Existing OrderItem snapshots are never
+        changed.
+
+
+        Requires authenticated ADMIN session.'
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProductInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/products/{id}/variants:
+    post:
+      tags:
+      - Admin - Catalog
+      summary: Create product variant
+      operationId: adminCreateVariant
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVariantInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProductVariant'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+  /admin/variants/{id}:
+    patch:
+      tags:
+      - Admin - Catalog
+      summary: Update/disable variant
+      operationId: adminPatchVariant
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateVariantInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProductVariant'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+  /admin/products/{id}/images:
+    post:
+      tags:
+      - Admin - Catalog
+      summary: Upload catalog product image
+      operationId: adminUploadProductImage
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductImageUpload'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductImage'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          description: Payload too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '415':
+          description: Unsupported media type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+  /admin/products/{id}/images/{imageId}:
+    delete:
+      tags:
+      - Admin - Catalog
+      summary: Remove product image
+      operationId: adminRemoveProductImage
+      description: 'Cannot remove last image of an active published product unless first disabled.
+
+
+        Requires authenticated ADMIN session.'
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - name: imageId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - *id001
+      responses:
+        '204':
+          description: No content
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/custom-requests:
+    get:
+      tags:
+      - Admin - Requests
+      summary: List requests awaiting/admin review
+      operationId: adminListRequests
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id003
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - SUBMITTED
+          - UNDER_REVIEW
+          - NEEDS_INFO
+          - REJECTED
+          - QUOTED
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRequestList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+  /admin/custom-requests/{id}:
+    get:
+      tags:
+      - Admin - Requests
+      summary: Get request details, images and review state
+      operationId: adminGetCustomRequest
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRequest'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+    patch:
+      tags:
+      - Admin - Requests
+      summary: Start review / ask for info / reject
+      operationId: adminReviewCustomRequest
+      description: 'Allowed SUBMITTED→UNDER_REVIEW, UNDER_REVIEW→NEEDS_INFO (reviewNote required), UNDER_REVIEW→REJECTED
+        (rejectionReason required). No generic QUOTED update; issue quote to reach QUOTED.
+
+
+        Requires authenticated ADMIN session.'
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReviewInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRequest'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/custom-requests/{id}/quotes:
+    post:
+      tags:
+      - Admin - Requests
+      summary: Create and send single final quote
+      operationId: adminCreateQuote
+      description: ADMIN only; UNDER_REVIEW custom request only, UNIQUE quote per custom request. Price includes
+        design/manufacturing in unitPrice; NO quote shipping. The quote total = unitPrice × quantity, and quantity
+        must match request quantity. Seven-day expiry. ADMIN estimatedCost is internal and excluded from public
+        response. Request becomes QUOTED atomically.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateQuoteInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuote'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/orders:
+    get:
+      tags:
+      - Admin - Orders
+      summary: List all orders for fulfillment
+      operationId: adminListOrders
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id003
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - PENDING_PAYMENT
+          - CONFIRMED
+          - IN_PROGRESS
+          - READY_FOR_DELIVERY
+          - SHIPPED
+          - DELIVERED
+          - CANCELLED
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOrderList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+  /admin/orders/{id}:
+    get:
+      tags:
+      - Admin - Orders
+      summary: Get any order for fulfillment
+      operationId: adminGetOrder
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOrder'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      description: Requires authenticated ADMIN session.
+    patch:
+      tags:
+      - Admin - Orders
+      summary: Advance fulfillment status
+      operationId: adminAdvanceOrder
+      description: 'ADMIN transitions: CONFIRMED→IN_PROGRESS→READY_FOR_DELIVERY→SHIPPED→DELIVERED; if every purchased
+        item is IN_STOCK, CONFIRMED→READY_FOR_DELIVERY is allowed. No partial shipping or status history. PENDING_PAYMENT
+        cancellation is customer-only.'
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id004
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminOrderStatusInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOrder'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Authenticated user lacks ADMIN role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+      description: The same-site MVP uses an HttpOnly cookie with SameSite=Strict and enables Secure in production.
+        The default name is sid and can be configured with SESSION_NAME. A truly cross-site frontend deployment
+        requires a separate decision on cookie settings, CORS, and HTTPS.
+  parameters:
+    CsrfHeader:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: CSRF token returned by GET /auth/csrf-token; send on POST, PUT, PATCH, DELETE requests (including
+        OTP endpoints). Session cookie must be included.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'Random UUID-like key per logical checkout/payment operation. Retry using same key and same body.
+        Scope: customer+order creation, or order+payment attempt.'
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  schemas:
+    User:
+      type: object
+      required:
+      - id
+      - fullName
+      - email
+      - phone
+      - role
+      - isVerified
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+          example: سارة أحمد
+          description: الاسم الكامل باللغة العربية (محتوى المستخدم كما أدخله).
+        email:
+          type: string
+          format: email
+          example: rana@example.com
+        phone:
+          type: string
+          minLength: 7
+          maxLength: 20
+          example: '+963912345678'
+          description: رقم تواصل العميل. يجب التحقق من الصيغة والتطبيع في السيرفر.
+        role:
+          type: string
+          enum:
+          - CUSTOMER
+          - ADMIN
+          readOnly: true
+        isVerified:
+          type: boolean
+          description: هل تم تفعيل البريد عبر OTP؟
+        createdAt:
+          type: string
+          format: date-time
+    AuthCredentials:
+      type: object
+      required:
+      - email
+      - password
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+    RegisterInput:
+      type: object
+      required:
+      - fullName
+      - email
+      - phone
+      - password
+      additionalProperties: false
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 150
+          example: Demo Customer
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        phone:
+          type: string
+          minLength: 7
+          maxLength: 20
+          example: '+963912345678'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+      description: role is NOT accepted. The server always creates public registrations with role=CUSTOMER and isVerified=false.
+    AuthResponse:
+      type: object
+      required:
+      - user
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+    CsrfTokenResponse:
+      type: object
+      required:
+      - csrfToken
+      properties:
+        csrfToken:
+          type: string
+          example: csrf-from-session
+    ApiError:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              example: INVALID_STATE
+            message:
+              type: string
+              example: لا يمكن إكمال العملية في الحالة الحالية.
+            details:
+              $ref: '#/components/schemas/ErrorDetails'
+            requestId:
+              type: string
+              example: req_b43d
+    Pagination:
+      type: object
+      required:
+      - page
+      - limit
+      - total
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total:
+          type: string
+          example: '0.42'
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+    Category:
+      type: object
+      required:
+      - id
+      - name
+      - slug
+      - isActive
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: مقابض وأزرار
+        slug:
+          type: string
+          example: knobs-handles
+        isActive:
+          type: boolean
+    CreateCategoryInput:
+      type: object
+      required:
+      - name
+      - slug
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        slug:
+          type: string
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          maxLength: 140
+        isActive:
+          type: boolean
+          default: true
+    UpdateCategoryInput:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        slug:
+          type: string
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        isActive:
+          type: boolean
+    ProductImage:
+      type: object
+      required:
+      - id
+      - url
+      - sortOrder
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+          description: Public catalog image URL, never raw storage key.
+        altText:
+          type: string
+          nullable: true
+        sortOrder:
+          type: integer
+          minimum: 0
+    ProductVariant:
+      type: object
+      required:
+      - id
+      - productId
+      - sku
+      - material
+      - color
+      - price
+      - currency
+      - isActive
+      - fulfillmentMode
+      - stockQuantity
+      - isAvailable
+      properties:
+        id:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+        sku:
+          type: string
+          example: KNOB-PETG-BLK
+        material:
+          type: string
+          example: PETG
+        color:
+          type: string
+          example: أسود
+        currency:
+          type: string
+          enum:
+          - SYP
+          example: SYP
+        isActive:
+          type: boolean
+        fulfillmentMode:
+          type: string
+          enum:
+          - IN_STOCK
+          - MADE_TO_ORDER
+          description: Ready inventory or print-on-demand, configured per variant.
+        stockQuantity:
+          type: integer
+          minimum: 0
+          description: Ready stock quantity for IN_STOCK; 0 for MADE_TO_ORDER. No stock reservation on checkout.
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Required for MADE_TO_ORDER, null for IN_STOCK.
+        isAvailable:
+          type: boolean
+          description: 'Server-derived: isActive AND product.isActive AND (MADE_TO_ORDER OR stockQuantity > 0).'
+        price:
+          type: string
+          example: '700.00'
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          description: SYP, fixed decimal string (two decimals); server-owned catalog price. Numeric in PostgreSQL.
+    Product:
+      type: object
+      required:
+      - id
+      - categoryId
+      - title
+      - description
+      - isActive
+      - images
+      - variants
+      - startingPrice
+      properties:
+        id:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+          example: مقبض غسالة بديل
+        description:
+          type: string
+        isActive:
+          type: boolean
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductImage'
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductVariant'
+        startingPrice:
+          type: string
+          nullable: true
+          description: Minimum price of ACTIVE and AVAILABLE variants, computed by backend; not stored in products.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '150.00'
+    CreateProductInput:
+      type: object
+      required:
+      - title
+      - description
+      additionalProperties: false
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+        description:
+          type: string
+          minLength: 10
+    UpdateProductInput:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+        description:
+          type: string
+          minLength: 10
+        isActive:
+          type: boolean
+    CreateVariantInput:
+      type: object
+      required:
+      - sku
+      - material
+      - color
+      - price
+      - fulfillmentMode
+      additionalProperties: false
+      properties:
+        sku:
+          type: string
+          minLength: 3
+          maxLength: 80
+        material:
+          type: string
+          minLength: 2
+          maxLength: 80
+        color:
+          type: string
+          minLength: 2
+          maxLength: 60
+        isActive:
+          type: boolean
+          default: true
+        fulfillmentMode:
+          type: string
+          enum:
+          - IN_STOCK
+          - MADE_TO_ORDER
+        stockQuantity:
+          type: integer
+          minimum: 0
+          default: 0
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+        price:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '150.00'
+        unitCost:
+          type: string
+          nullable: true
+          description: Internal estimated cost per unit. ADMIN ONLY.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '80.00'
+      description: 'Fulfillment is configured per variant. IN_STOCK: stockQuantity >= 0 and estimatedProductionDays
+        must be omitted/null. MADE_TO_ORDER: stockQuantity must be 0; estimatedProductionDays >= 1. Service validates
+        cross-field rules. unitCost is internal, never public.'
+    UpdateVariantInput:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        sku:
+          type: string
+          minLength: 3
+          maxLength: 80
+        material:
+          type: string
+          minLength: 2
+          maxLength: 80
+        color:
+          type: string
+          minLength: 2
+          maxLength: 60
+        isActive:
+          type: boolean
+        fulfillmentMode:
+          type: string
+          enum:
+          - IN_STOCK
+          - MADE_TO_ORDER
+        stockQuantity:
+          type: integer
+          minimum: 0
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+        price:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '150.00'
+        unitCost:
+          type: string
+          nullable: true
+          description: Internal estimated cost per unit. ADMIN ONLY.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '80.00'
+      description: Partial administrative edit. Server enforces fulfillment cross-field constraints after applying
+        patch. stockQuantity is an absolute count (not a delta); checkout stock deductions are automatic and atomic.
+    Measurements:
+      type: object
+      description: Optional dimensions in millimeters; unknown values may be omitted. Measurements are not production-ready
+        until expert review.
+      additionalProperties: false
+      properties:
+        lengthMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        widthMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        heightMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        thicknessMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        holeDiameterMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        notes:
+          type: string
+          maxLength: 1000
+    RequestAttachment:
+      type: object
+      required:
+      - id
+      - fileName
+      - mimeType
+      - sizeBytes
+      - contentUrl
+      properties:
+        id:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+        mimeType:
+          type: string
+          enum:
+          - image/jpeg
+          - image/png
+          - image/webp
+        sizeBytes:
+          type: integer
+          minimum: 1
+        contentUrl:
+          type: string
+          description: Session-protected API path; browser must send credentials.
+    CustomRequest:
+      type: object
+      required:
+      - id
+      - customerId
+      - type
+      - title
+      - description
+      - quantity
+      - status
+      - attachments
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - BROKEN_PART
+          - FROM_IMAGE
+        title:
+          type: string
+        description:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        measurements:
+          $ref: '#/components/schemas/Measurements'
+          nullable: true
+        status:
+          type: string
+          enum:
+          - SUBMITTED
+          - UNDER_REVIEW
+          - NEEDS_INFO
+          - REJECTED
+          - QUOTED
+        reviewNote:
+          type: string
+          nullable: true
+          description: Expert request for missing information.
+        rejectionReason:
+          type: string
+          nullable: true
+        quoteId:
+          type: string
+          format: uuid
+          nullable: true
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestAttachment'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        sourceRequestId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Original custom request copied via Reorder. Only allowed if its CUSTOM order is DELIVERED
+            or CANCELLED; owner must match.
+      description: Custom manufacturing request; no draft. sourceRequestId is optional audit pointer to a previously
+        completed/cancelled custom order, not a reused quote.
+    CreateCustomMultipart:
+      type: object
+      required:
+      - type
+      - title
+      - description
+      - quantity
+      properties:
+        type:
+          type: string
+          enum:
+          - BROKEN_PART
+          - FROM_IMAGE
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+        description:
+          type: string
+          minLength: 15
+          maxLength: 5000
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        measurementsJson:
+          type: string
+          description: Optional JSON string conforming to Measurements schema (multipart text field). All dimensions
+            in mm.
+          example: '{"lengthMm":45,"widthMm":22,"notes":"hole center uncertain"}'
+        photos:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            type: string
+            format: binary
+          description: For a fresh request supply 1–5 photos. On reorder with sourceRequestId, server copies original
+            attachments so new photos are optional; total 1–5. JPEG/PNG/WebP; maximum 10,485,760 bytes each.
+        sourceRequestId:
+          type: string
+          format: uuid
+          description: Optional previous custom request to copy photos and prefilling. Must have an associated CUSTOM
+            order with status DELIVERED or CANCELLED, belonging to this user.
+      description: Create immediately SUBMITTED. Fields title, description, quantity and type are required even
+        on reorder (the UI prefills them); there is no DRAFT. Reorder photos may be reused by server only after
+        validating ownership and original order status. Source attachments MUST be copied or safely reference-counted;
+        never let deleting new attachments corrupt originals.
+    ResubmitCustomMultipart:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - SUBMITTED
+          description: Atomic resubmission from NEEDS_INFO; only customer owner.
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+        description:
+          type: string
+          minLength: 15
+          maxLength: 5000
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        measurementsJson:
+          type: string
+          description: Optional JSON string replacing all saved measurements; blank/omitted means unchanged.
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: binary
+          description: Optional images to append (max 10,485,760 bytes each); 1–5 must remain after removals.
+        removeAttachmentIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Repeated multipart fields with the exact key removeAttachmentIds (no brackets and no JSON);
+            every value UUID belonging to this request.
+      description: Allowed only when NEEDS_INFO; updates fields and images and atomically returns to SUBMITTED.
+        No draft; minimum 1 and maximum 5 images retained.
+    AdminStartReviewInput:
+      type: object
+      required:
+      - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - UNDER_REVIEW
+    AdminNeedsInfoInput:
+      type: object
+      required:
+      - status
+      - reviewNote
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - NEEDS_INFO
+        reviewNote:
+          type: string
+          minLength: 5
+          maxLength: 2000
+    AdminRejectInput:
+      type: object
+      required:
+      - status
+      - rejectionReason
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - REJECTED
+        rejectionReason:
+          type: string
+          minLength: 5
+          maxLength: 2000
+    AdminReviewInput:
+      oneOf:
+      - $ref: '#/components/schemas/AdminStartReviewInput'
+      - $ref: '#/components/schemas/AdminNeedsInfoInput'
+      - $ref: '#/components/schemas/AdminRejectInput'
+      discriminator:
+        propertyName: status
+        mapping:
+          UNDER_REVIEW: '#/components/schemas/AdminStartReviewInput'
+          NEEDS_INFO: '#/components/schemas/AdminNeedsInfoInput'
+          REJECTED: '#/components/schemas/AdminRejectInput'
+    Quote:
+      type: object
+      required:
+      - id
+      - customRequestId
+      - preparedByAdminId
+      - quantity
+      - material
+      - unitPrice
+      - total
+      - currency
+      - estimatedProductionDays
+      - status
+      - expiresAt
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        customRequestId:
+          type: string
+          format: uuid
+        preparedByAdminId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+        material:
+          type: string
+          example: PETG
+        currency:
+          type: string
+          example: SYP
+          enum:
+          - SYP
+          description: 'عملة واحدة: الليرة السورية الجديدة (SYP). المبالغ كسلاسل عشرية بوحدة الليرة السورية الجديدة، وليست بوحدة فرعية.'
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          example: 5
+          description: Time until custom manufacturing is ready; included in quote.
+        notes:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - SENT
+          - ACCEPTED
+          - DECLINED
+          - EXPIRED
+        expiresAt:
+          type: string
+          format: date-time
+          description: Server assigns expiry exactly 7 days after createdAt; acceptance checks timestamp even if
+            status still SENT.
+        createdAt:
+          type: string
+          format: date-time
+        unitPrice:
+          type: string
+          example: '100.00'
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        total:
+          type: string
+          example: '300.00'
+          description: Quote total before delivery; unitPrice × quantity only; NO shipping and NO separate design
+            fee.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+    CreateQuoteInput:
+      type: object
+      required:
+      - quantity
+      - material
+      - unitPrice
+      - estimatedProductionDays
+      additionalProperties: false
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        material:
+          type: string
+          minLength: 2
+          maxLength: 100
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+        notes:
+          type: string
+          maxLength: 2000
+        unitPrice:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '100.00'
+        estimatedCost:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          nullable: true
+          example: '170.00'
+          description: ADMIN ONLY estimated cost of fulfilling ALL units of the quote.
+      description: Server requires quantity to equal approved customRequest.quantity. Quote covers design + manufacturing
+        IN unitPrice; no separate design fee or shipping. Currency SYP. Quote amount = quantity × unitPrice. Valid
+        for exactly 7 days.
+    Address:
+      type: object
+      description: >-
+        Shipping-address snapshot saved in orders.shipping_address (PostgreSQL JSONB).
+        recipientName, phone, city and details are mandatory. Map coordinates are
+        optional; include BOTH latitude and longitude when a pin is selected, or
+        omit BOTH when no pin is selected. Coordinates are delivery guidance,
+        not an input for shipping-fee calculation. Do not send street, region,
+        district, postalCode, deliveryNotes or fullName in this object.
+      required:
+      - recipientName
+      - phone
+      - city
+      - details
+      additionalProperties: false
+      properties:
+        recipientName:
+          type: string
+          minLength: 2
+          maxLength: 150
+          example: أحمد محمد
+        phone:
+          type: string
+          minLength: 5
+          maxLength: 30
+          example: '09xxxxxxxx'
+        city:
+          type: string
+          minLength: 2
+          maxLength: 120
+          example: دمشق
+        details:
+          type: string
+          minLength: 4
+          maxLength: 500
+          example: المزة، شارع كذا، بناء 12، الطابق الثاني
+          description: Free-text district, street, building and floor information in one field.
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          example: 33.503
+          description: Optional map-pin latitude; must be supplied with longitude.
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: 36.25
+          description: Optional map-pin longitude; must be supplied with latitude.
+      oneOf:
+      - required: [latitude, longitude]
+      - not:
+          anyOf:
+          - required: [latitude]
+          - required: [longitude]
+      example:
+        recipientName: أحمد محمد
+        phone: '09xxxxxxxx'
+        city: دمشق
+        details: المزة، شارع كذا، بناء 12، الطابق الثاني
+        latitude: 33.503
+        longitude: 36.25
+    AcceptQuoteInput:
+      type: object
+      required:
+      - status
+      - shippingAddress
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - ACCEPTED
+        shippingAddress:
+          $ref: '#/components/schemas/Address'
+      description: Customer accepts quote with full shipping address. Quote has no shipping; server adds fixed SYP
+        shipping fee when creating PENDING_PAYMENT Order.
+    DeclineQuoteInput:
+      type: object
+      required:
+      - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - DECLINED
+    QuoteDecisionInput:
+      oneOf:
+      - $ref: '#/components/schemas/AcceptQuoteInput'
+      - $ref: '#/components/schemas/DeclineQuoteInput'
+      discriminator:
+        propertyName: status
+        mapping:
+          ACCEPTED: '#/components/schemas/AcceptQuoteInput'
+          DECLINED: '#/components/schemas/DeclineQuoteInput'
+    QuoteDecisionResponse:
+      type: object
+      required:
+      - quote
+      - order
+      properties:
+        quote:
+          $ref: '#/components/schemas/Quote'
+        order:
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/Order'
+          nullable: true
+          description: Order created/reused for ACCEPTED, null for DECLINED.
+    OrderItem:
+      type: object
+      required:
+      - id
+      - orderId
+      - sourceType
+      - title
+      - quantity
+      - unitPrice
+      - lineTotal
+      - reviewed
+      - fulfillmentMode
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        sourceType:
+          type: string
+          enum:
+          - CATALOG
+          - CUSTOM
+        productVariantId:
+          type: string
+          format: uuid
+          nullable: true
+        quoteId:
+          type: string
+          format: uuid
+          nullable: true
+        quantity:
+          type: integer
+          minimum: 1
+        reviewed:
+          type: boolean
+          description: Whether a review has been submitted for this item.
+        unitPrice:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '150.00'
+        lineTotal:
+          type: string
+          description: quantity × unitPrice, fixed decimal SYP string. No separate design fee.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '300.00'
+        title:
+          type: string
+        material:
+          type: string
+          nullable: true
+        color:
+          type: string
+          nullable: true
+        fulfillmentMode:
+          type: string
+          enum:
+          - IN_STOCK
+          - MADE_TO_ORDER
+          description: Mode at order creation. CUSTOM quote items always MADE_TO_ORDER. Immutable after checkout.
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Original production lead time for the purchased line; null for IN_STOCK.
+      description: Item snapshots at checkout (public aliases title/material/color/fulfillmentMode). Product variant
+        ID XOR quote ID. CUSTOM always MADE_TO_ORDER; quote purchased once max.
+    Order:
+      type: object
+      required:
+      - id
+      - customerId
+      - source
+      - status
+      - items
+      - shippingAddress
+      - subtotal
+      - shippingFee
+      - total
+      - currency
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum:
+          - CATALOG
+          - CUSTOM
+        status:
+          type: string
+          enum:
+          - PENDING_PAYMENT
+          - CONFIRMED
+          - IN_PROGRESS
+          - READY_FOR_DELIVERY
+          - SHIPPED
+          - DELIVERED
+          - CANCELLED
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        shippingAddress:
+          $ref: '#/components/schemas/Address'
+        currency:
+          type: string
+          example: SYP
+          enum:
+          - SYP
+          description: 'عملة واحدة: الليرة السورية الجديدة (SYP). المبالغ في أصغر وحدة؛ أسعار كسلاسل عشرية بالليرة
+            السورية الجديدة.'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        subtotal:
+          type: string
+          description: Sum of order.items[].lineTotal, exact decimal SYP string.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        shippingFee:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          description: Fixed server-configured delivery fee applied ONCE when order is created; customer cannot
+            set it.
+        total:
+          type: string
+          description: subtotal + shippingFee. This is the amount for all payment attempts.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+      description: One order status for all its items; no split shipments. If all IN_STOCK, CONFIRMED can go directly
+        to READY_FOR_DELIVERY; otherwise via IN_PROGRESS. No status-history endpoint in v1.3.
+    CatalogCheckoutItem:
+      type: object
+      required:
+      - variantId
+      - quantity
+      additionalProperties: false
+      properties:
+        variantId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+    CreateCatalogOrderInput:
+      type: object
+      required:
+      - items
+      - shippingAddress
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/CatalogCheckoutItem'
+          description: Each variantId must occur at most once. Enforced by application validation (uniqueItems cannot
+            enforce uniqueness by one object property).
+        shippingAddress:
+          $ref: '#/components/schemas/Address'
+      description: Browser cart payload. Duplicate variantIds are rejected with 400 even if uniqueItems (whole-object
+        uniqueness) does not detect them. No client prices. IN_STOCK availability is checked here but stock is NOT
+        reserved; it is rechecked and deducted atomically on successful mock payment.
+    CancelOrderInput:
+      type: object
+      required:
+      - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - CANCELLED
+    AdminOrderStatusInput:
+      type: object
+      required:
+      - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - IN_PROGRESS
+          - READY_FOR_DELIVERY
+          - SHIPPED
+          - DELIVERED
+    PaymentAttempt:
+      type: object
+      required:
+      - id
+      - orderId
+      - status
+      - amount
+      - currency
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - SUCCEEDED
+          - FAILED
+        currency:
+          type: string
+          enum:
+          - SYP
+          example: SYP
+          description: 'عملة واحدة: الليرة السورية الجديدة (SYP). المبالغ في أصغر وحدة؛ أسعار كسلاسل عشرية بالليرة
+            السورية الجديدة.'
+        failureReason:
+          type: string
+          nullable: true
+          description: 'For a simulated failure: SIMULATED_FAILURE. Out-of-stock at payment is reported as HTTP
+            409 and does not create an attempt.'
+        createdAt:
+          type: string
+          format: date-time
+        amount:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '320.00'
+          description: Snapshot equal to order.total at attempt time; SYP string.
+    MockPaymentInput:
+      type: object
+      required:
+      - testScenario
+      additionalProperties: false
+      properties:
+        testScenario:
+          type: string
+          enum:
+          - SUCCESS
+          - FAILURE
+          description: Demo-only control. SUCCESS can still return HTTP 409 if inventory is insufficient; no real
+            charge.
+    PaymentAttemptResult:
+      type: object
+      required:
+      - attempt
+      - order
+      properties:
+        attempt:
+          $ref: '#/components/schemas/PaymentAttempt'
+        order:
+          $ref: '#/components/schemas/Order'
+    OrderItemReview:
+      type: object
+      required:
+      - id
+      - orderItemId
+      - customerId
+      - rating
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderItemId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    CreateReviewInput:
+      type: object
+      required:
+      - rating
+      additionalProperties: false
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 1500
+    CategoryList:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    ProductList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    FavoriteProductList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        pagination:
+          type: object
+          required:
+          - page
+          - limit
+          - total
+          properties:
+            page:
+              $ref: '#/components/schemas/Pagination/properties/page'
+            limit:
+              $ref: '#/components/schemas/Pagination/properties/limit'
+            total:
+              type: integer
+              minimum: 0
+              description: Number of active favorite products across all pages.
+    CustomRequestList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomRequest'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    OrderList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    PaymentAttemptList:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentAttempt'
+    PublicReview:
+      type: object
+      required:
+      - id
+      - rating
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    ReviewList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicReview'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    ProductImageUpload:
+      type: object
+      required:
+      - image
+      properties:
+        image:
+          type: string
+          format: binary
+        altText:
+          type: string
+          maxLength: 180
+        sortOrder:
+          type: integer
+          minimum: 0
+    VerifyOtpInput:
+      type: object
+      additionalProperties: false
+      required:
+      - email
+      - otp
+      properties:
+        email:
+          type: string
+          format: email
+        otp:
+          type: string
+          pattern: ^[0-9]{6}$
+          example: '482910'
+          description: رمز تحقق من 6 أرقام؛ يعامل كنص للحفاظ على الأصفار في البداية.
+    ResendOtpInput:
+      type: object
+      additionalProperties: false
+      required:
+      - email
+      properties:
+        email:
+          type: string
+          format: email
+    OtpMessageResponse:
+      type: object
+      required:
+      - message
+      properties:
+        message:
+          type: string
+          example: تم تفعيل الحساب بنجاح.
+    AdminProductVariant:
+      allOf:
+      - $ref: '#/components/schemas/ProductVariant'
+      - type: object
+        required:
+        - unitCost
+        properties:
+          unitCost:
+            type: string
+            nullable: true
+            description: ADMIN ONLY; internal estimated cost per single variant unit, null if unknown.
+            pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+            example: '75.00'
+      description: ADMIN ONLY. Public fields plus internal cost estimate.
+    AdminProduct:
+      allOf:
+      - $ref: '#/components/schemas/Product'
+      - type: object
+        required:
+        - variants
+        properties:
+          variants:
+            type: array
+            items:
+              $ref: '#/components/schemas/AdminProductVariant'
+      description: ADMIN ONLY. Same product plus variants with internal costs.
+    AdminProductList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminProduct'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    AdminOrderItem:
+      allOf:
+      - $ref: '#/components/schemas/OrderItem'
+      - type: object
+        required:
+        - estimatedCost
+        properties:
+          estimatedCost:
+            type: string
+            pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+            nullable: true
+            example: '160.00'
+            description: ADMIN ONLY; estimated INTERNAL cost of the entire line (quantity included). Snapshot, not
+              charged to customer.
+      description: ADMIN ONLY item with estimated cost snapshot.
+    AdminOrder:
+      allOf:
+      - $ref: '#/components/schemas/Order'
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/AdminOrderItem'
+      description: ADMIN ONLY order view with internal item cost estimates.
+    AdminOrderList:
+      type: object
+      required:
+      - data
+      - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminOrder'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    AdminQuote:
+      allOf:
+      - $ref: '#/components/schemas/Quote'
+      - type: object
+        properties:
+          estimatedCost:
+            type: string
+            nullable: true
+            pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+            example: '170.00'
+            description: ADMIN ONLY. Internal estimate for entire custom request and all units (not per unit).
+      description: ADMIN ONLY. Includes optional estimated internal cost for the full quote.
+    FieldError:
+      type: object
+      required:
+      - field
+      - code
+      - message
+      properties:
+        field:
+          type: string
+          example: email
+        code:
+          type: string
+          example: INVALID_FORMAT
+        message:
+          type: string
+          example: البريد الإلكتروني غير صالح.
+    ErrorDetails:
+      type: object
+      description: Validation error details, if applicable. Not all errors have field-level details.
+      properties:
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+      additionalProperties: true
+x-print-it-business-rules:
+  money: 'JSON: fixed two-decimal SYP strings e.g. "150.00"; PostgreSQL NUMERIC(12,2), no floats.'
+  shipping: Fixed server-controlled fee added once on Order creation, NOT included in Quote and not supplied by
+    client.
+  customReorder: New SUBMITTED request from sourceRequestId only when corresponding CUSTOM order DELIVERED or CANCELLED;
+    new quote required; source attachments copied safely.
+  authImplementationStatus: See /api/docs for the implemented Auth behavior, including cookie attributes.
+  noOrderHistory: No order_status_history table or GET status-history route in MVP.
+  apiVersioning: URI remains /api/v1; document info.version is the v1.4 contract revision.

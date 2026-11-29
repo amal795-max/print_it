@@ -1,26 +1,97 @@
+import { ValidationPipe } from '@nestjs/common';
 import { validate } from 'class-validator';
+import { UserRole } from '../../users/user-role.enum.js';
 import { LoginDto } from './login.dto.js';
-import { CreateAuthenticationDto } from './register.dto.js';
+import { RegisterDto } from './register.dto.js';
+import { ResendOtpDto } from './resend-otp.dto.js';
+import { VerifyOtpDto } from './verify-otp.dto.js';
 
-describe('CreateAuthenticationDto', () => {
-  const createDto = (password: string, confirmPassword: string) =>
-    Object.assign(new CreateAuthenticationDto(), {
+describe('RegisterDto', () => {
+  const pipe = new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+  });
+  const metadata = { type: 'body', metatype: RegisterDto } as const;
+
+  const createDto = (overrides: Partial<RegisterDto> = {}) =>
+    Object.assign(new RegisterDto(), {
+      fullName: 'Jane Doe',
       email: 'user@example.com',
-      phoneNumber: '+14155552671',
-      password,
-      confirmPassword,
+      phone: '+14155552671',
+      password: 'Str0ng!Pass',
+      ...overrides,
     });
 
-  it('accepts valid contact details and matching passwords', async () => {
-    const errors = await validate(createDto('password', 'password'));
-
-    expect(errors).toHaveLength(0);
+  it('accepts a valid registration payload', async () => {
+    await expect(pipe.transform({ ...createDto() }, metadata)).resolves.toEqual(
+      createDto(),
+    );
   });
 
-  it('rejects a confirmation that does not match the password', async () => {
-    const errors = await validate(createDto('password', 'different'));
+  it.each([
+    [RegisterDto, { ...createDto() }],
+    [LoginDto, { password: 'password' }],
+    [VerifyOtpDto, { otp: '123456' }],
+    [ResendOtpDto, {}],
+  ] as const)(
+    'trims the email while preserving its casing in %p',
+    async (metatype, payload) => {
+      await expect(
+        pipe.transform(
+          { ...payload, email: '  MixedCase@example.com  ' },
+          {
+            ...metadata,
+            metatype,
+          },
+        ),
+      ).resolves.toMatchObject({ email: 'MixedCase@example.com' });
+    },
+  );
 
-    expect(errors.map(({ property }) => property)).toContain('confirmPassword');
+  it('rejects a full name or phone beyond the schema limits', async () => {
+    const errors = await validate(
+      createDto({ fullName: 'A'.repeat(151), phone: '1'.repeat(31) }),
+    );
+    expect(errors.map(({ property }) => property)).toEqual([
+      'fullName',
+      'phone',
+    ]);
+    expect(errors.every(({ constraints }) => constraints?.maxLength)).toBe(
+      true,
+    );
+  });
+
+  it('rejects a weak password', async () => {
+    const errors = await validate(createDto({ password: 'stringst' }));
+
+    expect(errors.map(({ property }) => property)).toContain('password');
+  });
+
+  it('rejects inputs that bcrypt would silently truncate', async () => {
+    const errors = await validate(
+      createDto({ password: 'Fixture1!' + 'é'.repeat(32) }),
+    );
+    expect(errors).toContainEqual(
+      expect.objectContaining({
+        property: 'password',
+        constraints: {
+          bcryptPasswordLength:
+            'Password must be valid UTF-8 and at most 72 bytes',
+        },
+      }),
+    );
+  });
+
+  it('rejects a client-supplied admin role', async () => {
+    const payload = { ...createDto(), role: UserRole.ADMIN };
+
+    await expect(pipe.transform(payload, metadata)).rejects.toMatchObject({
+      response: {
+        statusCode: 400,
+        message: ['property role should not exist'],
+      },
+    });
   });
 
   it('validates login credentials without registration-only fields', async () => {

@@ -1,0 +1,18 @@
+import type { UserRole } from '../../users/user-role.enum.js';
+
+/** User payload stored in the Express session (never includes password). */
+export interface SessionUser {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  isVerified: boolean;
+}
+
+declare module 'express-session' {
+  interface SessionData {
+    user?: SessionUser;
+    csrfToken?: string;
+  }
+}

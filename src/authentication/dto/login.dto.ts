@@ -1,8 +1,16 @@
-import { PartialType, PickType } from '@nestjs/mapped-types';
-import { CreateAuthenticationDto } from './register.dto.js';
+import { IsString, MaxLength, MinLength } from 'class-validator';
+import { PartialType } from '@nestjs/mapped-types';
+import { AuthEmail } from './auth-email.decorator.js';
+import { RegisterDto } from './register.dto.js';
 
-export class LoginDto extends PartialType(
-  PickType(CreateAuthenticationDto, ['email', 'password'] as const),
-) {}
+export class LoginDto {
+  @AuthEmail()
+  email!: string;
 
-export class UpdateAuthenticationDto extends PartialType(CreateAuthenticationDto) {}
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  password!: string;
+}
+
+export class UpdateAuthenticationDto extends PartialType(RegisterDto) {}
