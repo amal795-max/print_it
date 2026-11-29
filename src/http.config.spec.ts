@@ -23,7 +23,7 @@ import { AuthenticationService } from './authentication/authentication.service.j
 import { OtpService } from './authentication/otp/otp.service.js';
 import { createSessionMiddleware } from './config/session.config.js';
 import { configureHttp } from './http.config.js';
-import { UserRole } from './users/user-role.enum.js';
+import { UserRole } from './authentication/roles/user-role.enum.js';
 import { UsersService } from './users/users.service.js';
 
 const frontend = 'http://localhost:3100';

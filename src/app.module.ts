@@ -8,6 +8,7 @@ import { AuthenticationModule } from './authentication/authentication.module.js'
 import { databaseConfig } from './config/database.config.js';
 import { mailConfig } from './config/mail.config.js';
 import { foundationEntities } from './database/foundation-entities.js';
+import { CategoriesModule } from './categories/categories.module.js';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { foundationEntities } from './database/foundation-entities.js';
       useFactory: mailConfig,
     }),
     AuthenticationModule,
+    CategoriesModule,
   ],
   providers: [
     {

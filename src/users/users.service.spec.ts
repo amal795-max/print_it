@@ -6,7 +6,7 @@ import {
   type Repository,
 } from 'typeorm';
 import { expect, it, vi } from 'vitest';
-import { UserRole } from './user-role.enum.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import type { User } from './user.entity.js';
 import { UsersService } from './users.service.js';
 

@@ -8,7 +8,7 @@ import {
   PrimaryColumn,
   Unique,
 } from 'typeorm';
-import { UserRole } from './user-role.enum.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 
 @Entity('users')
 @Check('users_role_check', `"role" IN ('CUSTOMER', 'ADMIN')`)

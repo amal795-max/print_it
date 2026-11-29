@@ -1,4 +1,4 @@
-import { Category } from '../catalog/category.entity.js';
+import { Category } from '../categories/entities/category.entity.js';
 import { Product } from '../catalog/product.entity.js';
 import { ProductImage } from '../catalog/product-image.entity.js';
 import { ProductVariant } from '../catalog/product-variant.entity.js';
