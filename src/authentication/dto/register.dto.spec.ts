@@ -1,6 +1,6 @@
 import { ValidationPipe } from '@nestjs/common';
 import { validate } from 'class-validator';
-import { UserRole } from '../../users/user-role.enum.js';
+import { UserRole } from '../roles/user-role.enum.js';
 import { LoginDto } from './login.dto.js';
 import { RegisterDto } from './register.dto.js';
 import { ResendOtpDto } from './resend-otp.dto.js';

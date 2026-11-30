@@ -76,6 +76,7 @@ export async function configureHttp(
     Object.entries(document.paths).filter(
       ([path]) =>
         path.startsWith('/auth/') ||
+        path.startsWith('/categories') ||
         path === '/admin/users' ||
         customRequestPaths.has(path),
     ),

@@ -4,7 +4,7 @@ import {
   Entity,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import { UserRole } from '../users/user-role.enum.js';
+import { UserRole } from './roles/user-role.enum.js';
 
 @Entity('users')
 export class User {

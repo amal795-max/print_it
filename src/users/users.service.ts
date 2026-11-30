@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { IsNull, QueryFailedError, Raw, Repository } from 'typeorm';
-import { UserRole } from './user-role.enum.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { User } from './user.entity.js';
 
 type CreateUserInput = {
