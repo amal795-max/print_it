@@ -67,10 +67,17 @@ export async function configureHttp(
 
   const swaggerFile = new URL('../swagger.yaml', import.meta.url);
   const document = parse(await readFile(swaggerFile, 'utf8')) as OpenAPIObject;
-  // The legacy file also contains proposed routes that this app does not serve.
+  const customRequestPaths = new Set([
+    '/custom-requests',
+    '/custom-requests/{id}',
+    '/custom-requests/{id}/attachments/{attachmentId}/content',
+  ]);
   document.paths = Object.fromEntries(
     Object.entries(document.paths).filter(
-      ([path]) => path.startsWith('/auth/') || path === '/admin/users',
+      ([path]) =>
+        path.startsWith('/auth/') ||
+        path === '/admin/users' ||
+        customRequestPaths.has(path),
     ),
   );
   SwaggerModule.setup('docs', app, document, { useGlobalPrefix: true });

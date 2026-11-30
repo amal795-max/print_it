@@ -2589,8 +2589,11 @@ components:
           type: integer
           minimum: 1
         measurements:
-          $ref: '#/components/schemas/Measurements'
-          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/Measurements'
+          - type: object
+            nullable: true
+            enum: [null]
         status:
           type: string
           enum:
@@ -3347,7 +3350,20 @@ components:
           items:
             $ref: '#/components/schemas/CustomRequest'
         pagination:
-          $ref: '#/components/schemas/Pagination'
+          type: object
+          required:
+          - page
+          - limit
+          - total
+          properties:
+            page:
+              $ref: '#/components/schemas/Pagination/properties/page'
+            limit:
+              $ref: '#/components/schemas/Pagination/properties/limit'
+            total:
+              type: integer
+              minimum: 0
+              description: Number of matching custom requests across all pages.
     OrderList:
       type: object
       required:

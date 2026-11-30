@@ -3,7 +3,7 @@ info:
   title: Print It API
   description: |
     RESTful API for a 3D-printing platform for small parts and household replacement components.
-    The served reference covers the implemented Auth and admin user-list routes.
+    The served reference covers the implemented Auth, admin user-list, and Custom Requests routes.
     The canonical target contract is maintained in docs/api/openapi.yaml.
   version: 1.0.0
   contact:
@@ -18,6 +18,8 @@ tags:
     description: Sign in, account creation, session management, and permissions
   - name: Users & Roles
     description: Profile management for customers and administrators
+  - name: Custom Requests
+    description: Customer submissions and protected request photos
 
 components:
   securitySchemes:
@@ -155,6 +157,215 @@ components:
       properties:
         user:
           $ref: '#/components/schemas/User'
+
+    Measurements:
+      type: object
+      description: Optional dimensions in millimeters; unknown values may be omitted. Measurements
+        are not production-ready until expert review.
+      additionalProperties: false
+      properties:
+        lengthMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        widthMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        heightMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        thicknessMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        holeDiameterMm:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 2000
+        notes:
+          type: string
+          maxLength: 1000
+    RequestAttachment:
+      type: object
+      required:
+        - id
+        - fileName
+        - mimeType
+        - sizeBytes
+        - contentUrl
+      properties:
+        id:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+        mimeType:
+          type: string
+          enum:
+            - image/jpeg
+            - image/png
+            - image/webp
+        sizeBytes:
+          type: integer
+          minimum: 1
+        contentUrl:
+          type: string
+          description: Session-protected API path; browser must send credentials.
+    CustomRequest:
+      type: object
+      required:
+        - id
+        - customerId
+        - type
+        - title
+        - description
+        - quantity
+        - status
+        - attachments
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - BROKEN_PART
+            - FROM_IMAGE
+        title:
+          type: string
+        description:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        measurements:
+          anyOf:
+            - $ref: "#/components/schemas/Measurements"
+            - type: object
+              nullable: true
+              enum:
+                - null
+        status:
+          type: string
+          enum:
+            - SUBMITTED
+            - UNDER_REVIEW
+            - NEEDS_INFO
+            - REJECTED
+            - QUOTED
+        reviewNote:
+          type: string
+          nullable: true
+          description: Expert request for missing information.
+        rejectionReason:
+          type: string
+          nullable: true
+        quoteId:
+          type: string
+          format: uuid
+          nullable: true
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/RequestAttachment"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        sourceRequestId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Original custom request copied via Reorder. Only allowed if its CUSTOM order is
+            DELIVERED or CANCELLED; owner must match.
+      description: Custom manufacturing request; no draft. sourceRequestId is optional audit pointer
+        to a previously completed/cancelled custom order, not a reused quote.
+    CreateCustomMultipart:
+      type: object
+      required:
+        - type
+        - title
+        - description
+        - quantity
+        - photos
+      properties:
+        type:
+          type: string
+          enum:
+            - BROKEN_PART
+            - FROM_IMAGE
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+        description:
+          type: string
+          minLength: 15
+          maxLength: 5000
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        measurementsJson:
+          type: string
+          description: Optional JSON string conforming to Measurements schema (multipart text field). All
+            dimensions in mm.
+          example: '{"lengthMm":45,"widthMm":22,"notes":"hole center uncertain"}'
+        photos:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            type: string
+            format: binary
+          description: Upload 1–5 JPEG, PNG, or WebP images. Each may contain up to 10,485,760 bytes and
+            40 million decoded pixels.
+      description: Creates a new request in SUBMITTED status.
+      additionalProperties: false
+    CustomRequestList:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomRequest"
+        pagination:
+          type: object
+          required:
+            - page
+            - limit
+            - total
+          properties:
+            page:
+              type: integer
+              minimum: 1
+              example: 1
+            limit:
+              type: integer
+              minimum: 1
+              maximum: 100
+              example: 20
+            total:
+              type: integer
+              minimum: 0
+              description: Number of matching custom requests across all pages.
 
 paths:
   # ==================== AUTH ====================
@@ -489,3 +700,228 @@ paths:
           description: Authentication required
         '403':
           description: A verified administrator session is required
+
+  /custom-requests:
+    post:
+      tags:
+        - Custom Requests
+      summary: Create and submit custom request with photos
+      operationId: createCustomRequest
+      description: Requires a verified customer session. Use the token from GET /auth/csrf-token with
+        the matching session cookie. Submit measurementsJson as a JSON string.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/CreateCustomMultipart"
+            encoding:
+              photos:
+                style: form
+                explode: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequest"
+        "400":
+          description: Invalid fields, malformed form data, or a photo count outside 1–5.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A verified customer session and a valid session-bound CSRF token are required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: A photo exceeds 10,485,760 bytes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "415":
+          description: Expected multipart/form-data with readable JPEG, PNG, or WebP images matching
+            their declared types and within the decoder safety limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
+    get:
+      tags:
+        - Custom Requests
+      summary: List my custom requests
+      operationId: listMyCustomRequests
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequestList"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A verified session with an authorized role is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
+      description: Returns requests owned by the verified customer, ordered by creation time
+        descending and then by ID descending.
+      parameters:
+        - required: false
+          name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - required: false
+          name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+  /custom-requests/{id}:
+    get:
+      tags:
+        - Custom Requests
+      summary: Get own custom request
+      operationId: getMyCustomRequest
+      description: Requires a verified customer session. Returns 404 for requests owned by another customer.
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequest"
+        "401":
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A verified session with an authorized role is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+  /custom-requests/{id}/attachments/{attachmentId}/content:
+    get:
+      tags:
+        - Custom Requests
+      summary: View private request photo
+      operationId: getCustomAttachmentContent
+      description: Requires a verified owner or administrator session. The response is private and
+        must not be cached.
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: Image bytes; owner or ADMIN only
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: private, no-store
+            X-Content-Type-Options:
+              schema:
+                type: string
+                example: nosniff
+        "401":
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A verified session with an authorized role is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No accessible attachment under this request ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
