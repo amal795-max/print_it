@@ -10,6 +10,7 @@ import { mailConfig } from './config/mail.config.js';
 import { CustomRequestsModule } from './custom-requests/custom-requests.module.js';
 import { foundationEntities } from './database/foundation-entities.js';
 import { CategoriesModule } from './catalog/categories/categories.module.js';
+import { ProductsModule } from './products/products.module.js';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { CategoriesModule } from './catalog/categories/categories.module.js';
     AuthenticationModule,
     CustomRequestsModule,
     CategoriesModule,
+    ProductsModule,
   ],
   providers: [
     {
