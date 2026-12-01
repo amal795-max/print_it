@@ -44,6 +44,48 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+## Seed local development accounts
+
+The seed command creates one verified customer and one verified admin in an
+already-initialized local PostgreSQL database. Add the following settings to
+your private, gitignored `.env` file or supply them through your local
+environment. Fill in the three blank password values before running the command.
+Choose unique local account passwords with at least eight characters, including
+uppercase, lowercase, a number, and a symbol, up to 72 UTF-8 bytes.
+
+```dotenv
+NODE_ENV=development
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_USERNAME=postgres
+DB_NAME=print_it_dev
+DB_PASSWORD=
+
+DEV_SEED_CUSTOMER_FULL_NAME="Local Seed Customer"
+DEV_SEED_CUSTOMER_EMAIL=seed.customer@example.test
+DEV_SEED_CUSTOMER_PHONE=+12025550101
+DEV_SEED_CUSTOMER_PASSWORD=
+
+DEV_SEED_ADMIN_FULL_NAME="Local Seed Admin"
+DEV_SEED_ADMIN_EMAIL=seed.admin@example.test
+DEV_SEED_ADMIN_PHONE=+12025550102
+DEV_SEED_ADMIN_PASSWORD=
+```
+
+Opt in for a single run from the project root.
+
+```bash
+PRINT_IT_DEV_SEED=1 npm run seed:dev
+```
+
+Use the local `print_it_dev` instance directly on `127.0.0.1` or `::1`.
+Inherited environment variables take precedence over `.env`.
+The seeder checks both `DB_NAME` and the connected server's
+`current_database()` before accessing user accounts.
+Rerunning with matching details and passwords skips those accounts. A
+conflicting email or phone, or a mismatch in name, role, verification status,
+or password, aborts the transaction without changing existing users.
+
 ## Run tests
 
 ```bash
