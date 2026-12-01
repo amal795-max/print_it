@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { resolve } from 'node:path';
 import { AuthenticationModule } from '../authentication/authentication.module.js';
+import { AdminCustomRequestsController } from './admin-custom-requests.controller.js';
 import {
   AttachmentStorage,
   LocalAttachmentStorage,
@@ -16,7 +17,7 @@ import { RequestAttachment } from './request-attachment.entity.js';
     AuthenticationModule,
     TypeOrmModule.forFeature([CustomRequest, RequestAttachment]),
   ],
-  controllers: [CustomRequestsController],
+  controllers: [CustomRequestsController, AdminCustomRequestsController],
   providers: [
     CustomRequestsService,
     {

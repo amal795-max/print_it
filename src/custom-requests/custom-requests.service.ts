@@ -1,19 +1,35 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, type FindManyOptions, type Repository } from 'typeorm';
+import {
+  DataSource,
+  In,
+  type EntityManager,
+  type FindManyOptions,
+  type FindOptionsWhere,
+  type Repository,
+} from 'typeorm';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
 import { AttachmentStorage } from './attachment-storage.js';
-import { CustomRequest } from './custom-request.entity.js';
+import {
+  CustomRequest,
+  type CustomRequestStatus,
+} from './custom-request.entity.js';
+import type {
+  AdminCustomRequestsPageDto,
+  AdminReviewCustomRequestDto,
+} from './dto/admin-custom-request.dto.js';
 import {
   parseMeasurements,
   type CreateCustomRequestDto,
   type CustomRequestsPageDto,
+  type ResubmitCustomRequestDto,
 } from './dto/custom-request.dto.js';
 import { RequestAttachment } from './request-attachment.entity.js';
 import {
@@ -21,6 +37,17 @@ import {
   validatePhoto,
   type UploadedPhoto,
 } from './request-photo.js';
+
+type StoredPhoto = Pick<
+  RequestAttachment,
+  'storageKey' | 'mimeType' | 'originalFilename' | 'sizeBytes'
+>;
+
+const reviewSourceStatus = {
+  UNDER_REVIEW: 'SUBMITTED',
+  NEEDS_INFO: 'UNDER_REVIEW',
+  REJECTED: 'UNDER_REVIEW',
+} satisfies Record<AdminReviewCustomRequestDto['status'], CustomRequestStatus>;
 
 const requestResponseOptions = {
   relations: { attachments: true, quote: true },
@@ -73,22 +100,12 @@ export class CustomRequestsService {
     }
     const { type, title, description, quantity, measurementsJson } = input;
     const measurementsMm = parseMeasurements(measurementsJson);
-    const photos = [];
-    for (const file of files) {
-      photos.push(await validatePhoto(file));
-    }
 
-    const storedPhotos: Pick<
-      RequestAttachment,
-      'storageKey' | 'mimeType' | 'originalFilename' | 'sizeBytes'
-    >[] = [];
+    const storedPhotos: StoredPhoto[] = [];
     let awaitingCommit = false;
     let saved: CustomRequest;
     try {
-      for (const { data, ...metadata } of photos) {
-        const storageKey = await this.storage.write(data);
-        storedPhotos.push({ ...metadata, storageKey });
-      }
+      await this.storePhotos(files, storedPhotos);
 
       saved = await this.dataSource.transaction(async (manager) => {
         const request = manager.create(CustomRequest, {
@@ -106,13 +123,10 @@ export class CustomRequestsService {
           sourceRequestId: null,
         });
         await manager.save(request);
-        request.attachments = await manager.save(
-          storedPhotos.map((photo) =>
-            manager.create(RequestAttachment, {
-              ...photo,
-              requestId: request.id,
-            }),
-          ),
+        request.attachments = await this.savePhotos(
+          manager,
+          request.id,
+          storedPhotos,
         );
         request.quote = null;
         awaitingCommit = true;
@@ -126,21 +140,24 @@ export class CustomRequestsService {
         );
         throw error;
       }
-      const cleanup = await Promise.allSettled(
-        storedPhotos.map(({ storageKey }) => this.storage.remove(storageKey)),
-      );
-      if (cleanup.some(({ status }) => status === 'rejected')) {
-        this.logger.warn(
-          'Could not clean up all attachments after creation failed',
-        );
-      }
+      await this.removeFiles(storedPhotos);
       throw error;
     }
     return toCustomRequestResponse(saved);
   }
 
-  async list(customerId: string, { page, limit }: CustomRequestsPageDto) {
-    const where = { customerId };
+  list(customerId: string, query: CustomRequestsPageDto) {
+    return this.listMatching({ customerId }, query);
+  }
+
+  listForAdmin({ status, ...query }: AdminCustomRequestsPageDto) {
+    return this.listMatching(status === undefined ? {} : { status }, query);
+  }
+
+  private async listMatching(
+    where: FindOptionsWhere<CustomRequest>,
+    { page, limit }: CustomRequestsPageDto,
+  ) {
     // Count request rows independently of the one-to-many attachment join.
     const [requests, total] = await Promise.all([
       this.requests.find({
@@ -158,13 +175,179 @@ export class CustomRequestsService {
     };
   }
 
-  async get(customerId: string, id: string) {
-    const request = await this.requests.findOne({
+  get(customerId: string, id: string) {
+    return this.getResponse({ customerId, id });
+  }
+
+  getForAdmin(id: string) {
+    return this.getResponse({ id });
+  }
+
+  private async getResponse(
+    where: FindOptionsWhere<CustomRequest>,
+    requests = this.requests,
+  ) {
+    const request = await requests.findOne({
       ...requestResponseOptions,
-      where: { customerId, id },
+      where,
     });
     if (!request) throw new NotFoundException('Custom request not found');
     return toCustomRequestResponse(request);
+  }
+
+  async review(id: string, input: AdminReviewCustomRequestDto) {
+    const { status, reviewNote, rejectionReason } = input;
+    if (
+      (status !== 'NEEDS_INFO' && reviewNote !== undefined) ||
+      (status !== 'REJECTED' && rejectionReason !== undefined)
+    ) {
+      throw new BadRequestException('Unexpected review field for this status');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const request = await this.lockRequest(manager, { id });
+      if (request.status !== reviewSourceStatus[status])
+        throw invalidTransition();
+
+      await manager.update(CustomRequest, id, {
+        status,
+        reviewNote,
+        rejectionReason,
+        updatedAt: new Date(),
+      });
+      return this.getResponse({ id }, manager.getRepository(CustomRequest));
+    });
+  }
+
+  async resubmit(
+    customerId: string,
+    id: string,
+    input: ResubmitCustomRequestDto,
+    files: UploadedPhoto[],
+  ) {
+    const {
+      title,
+      description,
+      quantity,
+      measurementsJson,
+      removeAttachmentIds = [],
+    } = input;
+    const where = { id, customerId };
+    const storedPhotos: StoredPhoto[] = [];
+    let removed: RequestAttachment[] = [];
+    let awaitingCommit = false;
+    let response: Awaited<ReturnType<CustomRequestsService['getResponse']>>;
+    try {
+      response = await this.dataSource.transaction(async (manager) => {
+        const request = await this.lockRequest(manager, where);
+        if (request.status !== 'NEEDS_INFO') throw invalidTransition();
+
+        const existing = await manager.findBy(RequestAttachment, {
+          requestId: id,
+        });
+        const removalIds = new Set(removeAttachmentIds);
+        removed = existing.filter((attachment) =>
+          removalIds.has(attachment.id),
+        );
+        if (removed.length !== removalIds.size) {
+          throw new BadRequestException(
+            'Every removed attachment must belong to this request',
+          );
+        }
+        const finalCount = existing.length - removed.length + files.length;
+        if (finalCount < 1 || finalCount > MAX_PHOTOS) {
+          throw new BadRequestException(
+            'The request must retain 1 to 5 photos',
+          );
+        }
+        const measurementsMm = measurementsJson?.trim()
+          ? parseMeasurements(measurementsJson)
+          : undefined;
+
+        await this.storePhotos(files, storedPhotos);
+        if (storedPhotos.length)
+          await this.savePhotos(manager, id, storedPhotos);
+        if (removed.length) {
+          await manager.delete(RequestAttachment, {
+            requestId: id,
+            id: In(removeAttachmentIds),
+          });
+        }
+        await manager.update(CustomRequest, id, {
+          title,
+          description,
+          quantity,
+          measurementsMm,
+          status: 'SUBMITTED',
+          updatedAt: new Date(),
+        });
+        const result = await this.getResponse(
+          where,
+          manager.getRepository(CustomRequest),
+        );
+        awaitingCommit = true;
+        return result;
+      });
+    } catch (error) {
+      if (awaitingCommit && (storedPhotos.length || removed.length)) {
+        // Either set of files may still have committed references.
+        this.logger.warn(
+          'Kept attachment files because the commit outcome is unknown',
+        );
+      } else {
+        await this.removeFiles(storedPhotos);
+      }
+      throw error;
+    }
+
+    await this.removeFiles(removed);
+    return response;
+  }
+
+  private async lockRequest(
+    manager: EntityManager,
+    where: FindOptionsWhere<CustomRequest>,
+  ) {
+    // Both write paths lock the parent before reading the current state or attachments.
+    const request = await manager.findOne(CustomRequest, {
+      where,
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!request) throw new NotFoundException('Custom request not found');
+    return request;
+  }
+
+  private async storePhotos(
+    files: UploadedPhoto[],
+    storedPhotos: StoredPhoto[],
+  ) {
+    const photos = [];
+    for (const file of files) photos.push(await validatePhoto(file));
+    for (const { data, ...metadata } of photos) {
+      const storageKey = await this.storage.write(data);
+      storedPhotos.push({ ...metadata, storageKey });
+    }
+  }
+
+  private savePhotos(
+    manager: EntityManager,
+    requestId: string,
+    photos: StoredPhoto[],
+  ) {
+    return manager.save(
+      photos.map((photo) =>
+        manager.create(RequestAttachment, { ...photo, requestId }),
+      ),
+    );
+  }
+
+  private async removeFiles(files: Pick<RequestAttachment, 'storageKey'>[]) {
+    const cleanup = await Promise.allSettled(
+      files.map(({ storageKey }) => this.storage.remove(storageKey)),
+    );
+    if (cleanup.some(({ status }) => status === 'rejected')) {
+      this.logger.warn('Could not clean up all unreferenced attachment files');
+    }
   }
 
   async openAttachment(user: SessionUser, requestId: string, id: string) {
@@ -187,6 +370,13 @@ export class CustomRequestsService {
       stream: await this.storage.open(attachment.storageKey, sizeBytes),
     };
   }
+}
+
+function invalidTransition() {
+  return new ConflictException({
+    code: 'INVALID_STATE',
+    message: 'Cannot update the custom request from its current status',
+  });
 }
 
 function toCustomRequestResponse(request: CustomRequest) {

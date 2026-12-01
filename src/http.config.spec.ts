@@ -430,7 +430,18 @@ describe('HTTP API v1 Auth', () => {
       Object.fromEntries(
         Object.entries(body.paths).map(([path, operations]) => [
           path,
-          Object.keys(operations as object),
+          Object.keys(operations as object).filter((key) =>
+            [
+              'get',
+              'put',
+              'post',
+              'delete',
+              'options',
+              'head',
+              'patch',
+              'trace',
+            ].includes(key),
+          ),
         ]),
       ),
     ).toEqual({
@@ -445,8 +456,10 @@ describe('HTTP API v1 Auth', () => {
       '/categories': ['get', 'post'],
       '/categories/{id}': ['get', 'patch', 'delete'],
       '/custom-requests': ['post', 'get'],
-      '/custom-requests/{id}': ['get'],
+      '/custom-requests/{id}': ['get', 'patch'],
       '/custom-requests/{id}/attachments/{attachmentId}/content': ['get'],
+      '/admin/custom-requests': ['get'],
+      '/admin/custom-requests/{id}': ['get', 'patch'],
     });
     const at = (path: string) => body.paths['/auth/' + path].post;
     const register = at('register').requestBody.content['application/json'];

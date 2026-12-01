@@ -22,6 +22,8 @@ tags:
     description: Product categories and catalog browsing
   - name: Custom Requests
     description: Customer submissions and protected request photos
+  - name: Admin - Requests
+    description: Custom request review for administrators
 
 components:
   securitySchemes:
@@ -384,6 +386,87 @@ components:
             40 million decoded pixels.
       description: Creates a new request in SUBMITTED status.
       additionalProperties: false
+    ResubmitCustomMultipart:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [SUBMITTED]
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+        description:
+          type: string
+          minLength: 15
+          maxLength: 5000
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        measurementsJson:
+          type: string
+          description: JSON string replacing all saved measurements. Blank or omitted means unchanged.
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: binary
+          description: Optional images to append. JPEG, PNG, or WebP, up to 10,485,760 bytes each.
+        removeAttachmentIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Send repeated fields named removeAttachmentIds. Each ID must belong to this request.
+            Use plain field values without brackets or JSON encoding.
+    AdminStartReviewInput:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [UNDER_REVIEW]
+    AdminNeedsInfoInput:
+      type: object
+      required: [status, reviewNote]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [NEEDS_INFO]
+        reviewNote:
+          type: string
+          minLength: 5
+          maxLength: 2000
+    AdminRejectInput:
+      type: object
+      required: [status, rejectionReason]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [REJECTED]
+        rejectionReason:
+          type: string
+          minLength: 5
+          maxLength: 2000
+    AdminReviewInput:
+      oneOf:
+        - $ref: "#/components/schemas/AdminStartReviewInput"
+        - $ref: "#/components/schemas/AdminNeedsInfoInput"
+        - $ref: "#/components/schemas/AdminRejectInput"
+      discriminator:
+        propertyName: status
+        mapping:
+          UNDER_REVIEW: "#/components/schemas/AdminStartReviewInput"
+          NEEDS_INFO: "#/components/schemas/AdminNeedsInfoInput"
+          REJECTED: "#/components/schemas/AdminRejectInput"
     CustomRequestList:
       type: object
       required:
@@ -1046,6 +1129,87 @@ paths:
           schema:
             type: string
             format: uuid
+    patch:
+      tags: [Custom Requests]
+      summary: Complete missing information and resubmit
+      operationId: resubmitCustomRequest
+      description: Requires a verified customer session that owns a request in NEEDS_INFO. Updates supplied
+        fields and photos atomically and returns the request to SUBMITTED. The request must retain 1–5
+        images after additions and removals. Saved material and color preferences are preserved.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ResubmitCustomMultipart"
+            encoding:
+              photos:
+                style: form
+                explode: true
+              removeAttachmentIds:
+                style: form
+                explode: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequest"
+        "400":
+          description: Invalid fields, attachment IDs, or final photo count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A verified customer session and a valid session-bound CSRF token are required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No request with this ID belongs to the customer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The request is no longer in NEEDS_INFO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: A photo exceeds 10,485,760 bytes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "415":
+          description: Expected multipart/form-data with readable JPEG, PNG, or WebP images.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
   /custom-requests/{id}/attachments/{attachmentId}/content:
     get:
       tags:
@@ -1114,3 +1278,156 @@ paths:
           schema:
             type: string
             format: uuid
+  /admin/custom-requests:
+    get:
+      tags: [Admin - Requests]
+      summary: List custom requests for review
+      operationId: adminListRequests
+      description: Requires a verified ADMIN session. Orders requests by creation time descending,
+        then by ID descending.
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [SUBMITTED, UNDER_REVIEW, NEEDS_INFO, REJECTED, QUOTED]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequestList"
+        "400":
+          description: Invalid pagination or filter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A verified ADMIN session is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
+  /admin/custom-requests/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Admin - Requests]
+      summary: Get request details, images and review state
+      operationId: adminGetCustomRequest
+      description: Requires a verified ADMIN session. Use each attachment's protected contentUrl to view the image.
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequest"
+        "401":
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A verified ADMIN session is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Custom request not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
+    patch:
+      tags: [Admin - Requests]
+      summary: Start review, request more information, or reject
+      operationId: adminReviewCustomRequest
+      description: >-
+        Requires a verified ADMIN session. Start review from SUBMITTED by setting UNDER_REVIEW.
+        From UNDER_REVIEW, set NEEDS_INFO with a reviewNote or REJECTED with a rejectionReason.
+        The quote workflow is required to reach QUOTED.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminReviewInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequest"
+        "400":
+          description: Invalid fields or target status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A verified ADMIN session and a valid session-bound CSRF token are required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Custom request not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The target status cannot be set from the current status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"

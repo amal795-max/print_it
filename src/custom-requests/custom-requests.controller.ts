@@ -6,9 +6,9 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
-  Req,
   StreamableFile,
   UnsupportedMediaTypeException,
   UploadedFiles,
@@ -25,10 +25,12 @@ import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
+import { customRequestIdPipe } from './custom-request-id.pipe.js';
 import { CustomRequestsService } from './custom-requests.service.js';
 import {
   CreateCustomRequestDto,
   CustomRequestsPageDto,
+  ResubmitCustomRequestDto,
 } from './dto/custom-request.dto.js';
 import {
   isPhotoMimeType,
@@ -48,12 +50,35 @@ class MultipartFormGuard implements CanActivate {
   }
 }
 
-const requestIdPipe = new ParseUUIDPipe({
-  exceptionFactory: () => new NotFoundException('Custom request not found'),
-});
 const attachmentIdPipe = new ParseUUIDPipe({
   exceptionFactory: () => new NotFoundException('Attachment not found'),
 });
+
+function photoUpload(fieldLimit: number) {
+  return FilesInterceptor('photos', MAX_PHOTOS, {
+    limits: {
+      // Multer rejects at its threshold, so allow the exact maximum.
+      fileSize: MAX_PHOTO_BYTES + 1,
+      files: MAX_PHOTOS,
+      fields: fieldLimit,
+      fieldSize: 128 * 1024,
+      fieldNestingDepth: 0,
+    },
+    defParamCharset: 'utf8',
+    fileFilter: (_request, file, callback) => {
+      if (!isPhotoMimeType(file.mimetype)) {
+        callback(
+          new UnsupportedMediaTypeException(
+            'Expected a JPEG, PNG, or WebP image',
+          ),
+          false,
+        );
+        return;
+      }
+      callback(null, true);
+    },
+  });
+}
 
 @Controller('custom-requests')
 @UseGuards(AuthGuard, RolesGuard)
@@ -63,31 +88,7 @@ export class CustomRequestsController {
 
   @Post()
   @UseGuards(MultipartFormGuard)
-  @UseInterceptors(
-    FilesInterceptor('photos', MAX_PHOTOS, {
-      limits: {
-        // Multer rejects at its threshold, so allow the exact maximum.
-        fileSize: MAX_PHOTO_BYTES + 1,
-        files: MAX_PHOTOS,
-        fields: 8,
-        fieldSize: 128 * 1024,
-        fieldNestingDepth: 0,
-      },
-      defParamCharset: 'utf8',
-      fileFilter: (_request, file, callback) => {
-        if (!isPhotoMimeType(file.mimetype)) {
-          callback(
-            new UnsupportedMediaTypeException(
-              'Expected a JPEG, PNG, or WebP image',
-            ),
-            false,
-          );
-          return;
-        }
-        callback(null, true);
-      },
-    }),
-  )
+  @UseInterceptors(photoUpload(8))
   create(
     @CurrentUser('id') customerId: string,
     @Body() body: CreateCustomRequestDto,
@@ -109,9 +110,23 @@ export class CustomRequestsController {
   @Header('Cache-Control', 'private, no-store')
   get(
     @CurrentUser('id') customerId: string,
-    @Param('id', requestIdPipe) id: string,
+    @Param('id', customRequestIdPipe) id: string,
   ) {
     return this.requests.get(customerId, id);
+  }
+
+  @Patch(':id')
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(MultipartFormGuard)
+  // Status, four editable text fields, and one removal field per existing photo.
+  @UseInterceptors(photoUpload(5 + MAX_PHOTOS))
+  resubmit(
+    @CurrentUser('id') customerId: string,
+    @Param('id', customRequestIdPipe) id: string,
+    @Body() body: ResubmitCustomRequestDto,
+    @UploadedFiles() files: UploadedPhoto[],
+  ) {
+    return this.requests.resubmit(customerId, id, body, files ?? []);
   }
 
   @Get(':id/attachments/:attachmentId/content')
