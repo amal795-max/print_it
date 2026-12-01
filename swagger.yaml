@@ -3,7 +3,7 @@ info:
   title: Print It API
   description: |
     RESTful API for a 3D-printing platform for small parts and household replacement components.
-    The served reference covers the implemented Auth, Catalog categories, admin user-list, and Custom Requests routes.
+    The served reference covers the implemented Auth, Catalog categories, admin product create, admin user-list, and Custom Requests routes.
     The canonical target contract is maintained in docs/api/openapi.yaml.
   version: 1.0.0
   contact:
@@ -20,6 +20,8 @@ tags:
     description: Profile management for customers and administrators
   - name: Catalog
     description: Product categories and catalog browsing
+  - name: Admin - Catalog
+    description: Administrator catalog product management
   - name: Custom Requests
     description: Customer submissions and protected request photos
 
@@ -141,6 +143,64 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+    CreateProductInput:
+      type: object
+      required: [title, description]
+      additionalProperties: false
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+          example: Replacement washer handle
+        description:
+          type: string
+          minLength: 10
+          example: Durable 3D-printed replacement handle
+
+    AdminProduct:
+      type: object
+      required:
+        - id
+        - categoryId
+        - title
+        - description
+        - isActive
+        - images
+        - variants
+        - startingPrice
+      properties:
+        id:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        description:
+          type: string
+        isActive:
+          type: boolean
+          example: false
+        images:
+          type: array
+          items:
+            type: object
+        variants:
+          type: array
+          items:
+            type: object
+        startingPrice:
+          type: string
+          nullable: true
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
 
     SessionUser:
       type: object
@@ -724,6 +784,55 @@ paths:
           description: Authentication required
         '403':
           description: A verified administrator session is required
+
+  /admin/products:
+    post:
+      tags: [Admin - Catalog]
+      summary: Create unpublished catalog product
+      operationId: adminCreateProduct
+      description: Requires a verified administrator session and a valid session-bound CSRF token. New products are created with isActive=false.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: A verified administrator session and a valid CSRF token are required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Category not found when categoryId is provided
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
 
   /categories:
     get:

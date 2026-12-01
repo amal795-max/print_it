@@ -4,10 +4,12 @@ import {
   VersioningType,
   type INestApplication,
 } from '@nestjs/common';
-import { SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
+import {
+  DocumentBuilder,
+  SwaggerModule,
+  type OpenAPIObject,
+} from '@nestjs/swagger';
 import type { ValidationError } from 'class-validator';
-import { readFile } from 'node:fs/promises';
-import { parse } from 'yaml';
 import { CsrfGuard } from './authentication/guards/csrf.guard.js';
 import { GlobalExceptionFilter } from './common/global.exception.filter.js';
 
@@ -15,6 +17,8 @@ const validationCodes: Record<string, string> = {
   whitelistValidation: 'UNEXPECTED_FIELD',
   isString: 'INVALID_TYPE',
   isEmail: 'INVALID_FORMAT',
+  isUuid: 'INVALID_FORMAT',
+  isUUID: 'INVALID_FORMAT',
   matches: 'INVALID_FORMAT',
   minLength: 'MIN_LENGTH',
   maxLength: 'MAX_LENGTH',
@@ -36,6 +40,16 @@ function validationFields(
       ...validationFields(children ?? [], field),
     ];
   });
+}
+
+/** Keep OpenAPI paths relative to the `/api/v1` server entry. */
+function normalizeSwaggerPaths(document: OpenAPIObject): void {
+  document.paths = Object.fromEntries(
+    Object.entries(document.paths).map(([path, value]) => [
+      path.replace(/^\/api\/v1/, '').replace(/^\/v1/, '') || '/',
+      value,
+    ]),
+  );
 }
 
 export async function configureHttp(
@@ -65,21 +79,37 @@ export async function configureHttp(
     }),
   );
 
-  const swaggerFile = new URL('../swagger.yaml', import.meta.url);
-  const document = parse(await readFile(swaggerFile, 'utf8')) as OpenAPIObject;
-  const customRequestPaths = new Set([
-    '/custom-requests',
-    '/custom-requests/{id}',
-    '/custom-requests/{id}/attachments/{attachmentId}/content',
-  ]);
-  document.paths = Object.fromEntries(
-    Object.entries(document.paths).filter(
-      ([path]) =>
-        path.startsWith('/auth/') ||
-        path.startsWith('/categories') ||
-        path === '/admin/users' ||
-        customRequestPaths.has(path),
-    ),
-  );
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('Print It API')
+    .setDescription(
+      'RESTful API for a 3D-printing platform for small parts and household replacement components. Runtime docs are generated from implemented Nest controllers. The canonical target contract is maintained in docs/api/openapi.yaml.',
+    )
+    .setVersion('1.0.0')
+    .addServer('/api/v1', 'Current server (local or public tunnel)')
+    .addCookieAuth(
+      'sid',
+      {
+        type: 'apiKey',
+        in: 'cookie',
+        name: 'sid',
+        description:
+          'Signed HttpOnly session cookie. SameSite is Strict. Secure is enabled in production.',
+      },
+      'SessionCookie',
+    )
+    .addApiKey(
+      {
+        type: 'apiKey',
+        in: 'header',
+        name: 'X-CSRF-Token',
+        description:
+          'Token from GET /auth/csrf-token. Fetch a fresh token after login.',
+      },
+      'CsrfToken',
+    )
+    .build();
+
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  normalizeSwaggerPaths(document);
   SwaggerModule.setup('docs', app, document, { useGlobalPrefix: true });
 }
