@@ -6,15 +6,15 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type FindManyOptions, type Repository } from 'typeorm';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
-import { UserRole } from '../users/user-role.enum.js';
 import { AttachmentStorage } from './attachment-storage.js';
+import { CustomRequest } from './custom-request.entity.js';
 import {
   parseMeasurements,
   type CreateCustomRequestDto,
   type CustomRequestsPageDto,
-} from './custom-request.dto.js';
-import { CustomRequest } from './custom-request.entity.js';
+} from './dto/custom-request.dto.js';
 import { RequestAttachment } from './request-attachment.entity.js';
 import {
   MAX_PHOTOS,
@@ -31,6 +31,8 @@ const requestResponseOptions = {
     title: true,
     description: true,
     quantity: true,
+    preferredMaterial: true,
+    preferredColor: true,
     measurementsMm: true,
     status: true,
     reviewNote: true,
@@ -95,6 +97,8 @@ export class CustomRequestsService {
           title,
           description,
           quantity,
+          preferredMaterial: input.preferredMaterial ?? null,
+          preferredColor: input.preferredColor ?? null,
           measurementsMm,
           status: 'SUBMITTED',
           reviewNote: null,
@@ -193,6 +197,8 @@ function toCustomRequestResponse(request: CustomRequest) {
     title: request.title,
     description: request.description,
     quantity: request.quantity,
+    preferredMaterial: request.preferredMaterial,
+    preferredColor: request.preferredColor,
     measurements: request.measurementsMm,
     status: request.status,
     reviewNote: request.reviewNote,

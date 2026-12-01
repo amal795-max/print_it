@@ -420,7 +420,7 @@ describe('HTTP API v1 Auth', () => {
     expect(users.findByEmail).toHaveBeenCalledTimes(3);
   });
 
-  it('serves Swagger with usable examples and the implemented Auth contract', async () => {
+  it('serves Swagger with usable Auth examples and all implemented operations', async () => {
     const agent = request.agent(app.getHttpServer());
     await agent.get('/api/docs').expect(200);
     await agent.get('/api/v1/docs').expect(404);
@@ -442,6 +442,8 @@ describe('HTTP API v1 Auth', () => {
       '/auth/logout': ['post'],
       '/auth/me': ['get'],
       '/admin/users': ['get'],
+      '/categories': ['get', 'post'],
+      '/categories/{id}': ['get', 'patch', 'delete'],
       '/custom-requests': ['post', 'get'],
       '/custom-requests/{id}': ['get'],
       '/custom-requests/{id}/attachments/{attachmentId}/content': ['get'],

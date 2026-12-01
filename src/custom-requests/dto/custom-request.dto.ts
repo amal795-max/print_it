@@ -11,10 +11,16 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import {
+  COLOR_PREFERENCES,
+  MATERIAL_PREFERENCES,
+  type ColorPreference,
+  type MaterialPreference,
+} from '../custom-request-preferences.js';
 import type {
   CustomRequestType,
   MeasurementsMm,
-} from './custom-request.entity.js';
+} from '../custom-request.entity.js';
 
 function formInteger({ value }: { value: unknown }): unknown {
   return typeof value === 'string' && value.length > 0 && !/\D/.test(value)
@@ -43,6 +49,14 @@ export class CreateCustomRequestDto {
   @Min(1)
   @Max(100)
   quantity!: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(MATERIAL_PREFERENCES)
+  preferredMaterial?: MaterialPreference;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(COLOR_PREFERENCES)
+  preferredColor?: ColorPreference;
 
   @ValidateIf((_, value) => value !== undefined)
   @IsString()

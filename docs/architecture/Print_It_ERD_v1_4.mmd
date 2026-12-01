@@ -70,6 +70,8 @@ erDiagram
       TEXT rejection_reason
       TIMESTAMPTZ created_at
       TIMESTAMPTZ updated_at
+      VARCHAR_120 preferred_material "NULLABLE"
+      VARCHAR_120 preferred_color "NULLABLE"
     }
     REQUEST_ATTACHMENTS {
       UUID id PK

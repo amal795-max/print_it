@@ -5,6 +5,7 @@ import { CreateCatalogSchema1795824001000 } from './migrations/1795824001000-Cre
 import { CreateCustomManufacturingSchema1795824002000 } from './migrations/1795824002000-CreateCustomManufacturingSchema.js';
 import { CreateCommerceSchema1795824003000 } from './migrations/1795824003000-CreateCommerceSchema.js';
 import { CreateUserFavoriteProducts1795824004000 } from './migrations/1795824004000-CreateUserFavoriteProducts.js';
+import { AddCustomRequestPreferences1795824005000 } from './migrations/1795824005000-AddCustomRequestPreferences.js';
 
 const groups = [
   {
@@ -42,7 +43,7 @@ async function recordDdl() {
   return statements;
 }
 
-it('discovers eight ordered migrations with Favorites last', () => {
+it('discovers nine ordered migrations with Custom Request Preferences last', () => {
   const filenames = readdirSync(new URL('./migrations/', import.meta.url))
     .filter((file) => file.endsWith('.ts'))
     .sort();
@@ -57,6 +58,23 @@ it('discovers eight ordered migrations with Favorites last', () => {
     '1795824002000-CreateCustomManufacturingSchema.ts',
     '1795824003000-CreateCommerceSchema.ts',
     '1795824004000-CreateUserFavoriteProducts.ts',
+    '1795824005000-AddCustomRequestPreferences.ts',
+  ]);
+});
+
+it('adds nullable preferences and reverses only those column additions', async () => {
+  const query = vi
+    .fn<(sql: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  const runner = { query } as unknown as QueryRunner;
+  const migration = new AddCustomRequestPreferences1795824005000();
+  await migration.up(runner);
+  await migration.down(runner);
+  expect(
+    query.mock.calls.map(([sql]) => sql.trim().replace(/\s+/g, ' ')),
+  ).toEqual([
+    'ALTER TABLE custom_requests ADD COLUMN preferred_material VARCHAR(120), ADD COLUMN preferred_color VARCHAR(120);',
+    'ALTER TABLE custom_requests DROP COLUMN preferred_color, DROP COLUMN preferred_material;',
   ]);
 });
 

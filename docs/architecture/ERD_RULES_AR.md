@@ -28,6 +28,7 @@
 - `products` 1→N `product_variants` و1→N `product_images`، الصور **مشتركة** لكل Variants.
 - `users` 1→N `custom_requests`، 1→N `orders`، و1→N `quotes` بصفته Admin محضّر العرض.
 - `custom_requests` 1→N `request_attachments`، و1→0..1 `quotes` مع `UNIQUE(quotes.request_id)`.
+- `custom_requests.preferred_material` و`custom_requests.preferred_color` تفضيلات نصية اختيارية للعميل، حتى 120 محرفًا لكل حقل. يمكن أن يصف تفضيل اللون عدة ألوان. تُعتمد مواصفات التصنيع بعد مراجعة الطلب.
 - `custom_requests.source_request_id` علاقة ذاتية اختيارية (Reorder). لا إنشاء Reorder إلا من Custom Order لها حالة `DELIVERED` أو `CANCELLED` وصاحبها نفس المستخدم؛ نسخ البيانات/الصور إلى Request جديدة ثم Quote جديدة؛ لا نعيد استخدام Quote السابقة.
 - `orders` 1→N `order_items` و1→N `payment_attempts`.
 - `order_items.product_variant_id` و`quote_id`: **XOR**، أحدهما غير NULL والآخر NULL؛ Quote تُشترى مرة واحدة فقط (`UNIQUE(quote_id)`).
