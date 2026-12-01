@@ -67,12 +67,14 @@ export async function configureHttp(
 
   const swaggerFile = new URL('../swagger.yaml', import.meta.url);
   const document = parse(await readFile(swaggerFile, 'utf8')) as OpenAPIObject;
-  const customRequestPaths = new Set([
+  const customManufacturingPaths = new Set([
     '/custom-requests',
     '/custom-requests/{id}',
     '/custom-requests/{id}/attachments/{attachmentId}/content',
     '/admin/custom-requests',
     '/admin/custom-requests/{id}',
+    '/admin/custom-requests/{id}/quotes',
+    '/quotes/{id}',
   ]);
   document.paths = Object.fromEntries(
     Object.entries(document.paths).filter(
@@ -80,7 +82,7 @@ export async function configureHttp(
         path.startsWith('/auth/') ||
         path.startsWith('/categories') ||
         path === '/admin/users' ||
-        customRequestPaths.has(path),
+        customManufacturingPaths.has(path),
     ),
   );
   SwaggerModule.setup('docs', app, document, { useGlobalPrefix: true });

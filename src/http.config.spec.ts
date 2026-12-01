@@ -460,6 +460,8 @@ describe('HTTP API v1 Auth', () => {
       '/custom-requests/{id}/attachments/{attachmentId}/content': ['get'],
       '/admin/custom-requests': ['get'],
       '/admin/custom-requests/{id}': ['get', 'patch'],
+      '/admin/custom-requests/{id}/quotes': ['post'],
+      '/quotes/{id}': ['get'],
     });
     const at = (path: string) => body.paths['/auth/' + path].post;
     const register = at('register').requestBody.content['application/json'];
@@ -539,6 +541,24 @@ describe('HTTP API v1 Auth', () => {
           'application/json'
         ].example,
       ).toEqual(at(path).requestBody.content['application/json'].example);
+    }
+    const issue = body.paths['/admin/custom-requests/{id}/quotes'].post;
+    const getQuote = body.paths['/quotes/{id}'].get;
+    expect(issue.security).toEqual([{ SessionCookie: [], CsrfToken: [] }]);
+    expect(getQuote.security).toEqual([{ SessionCookie: [] }]);
+    expect(issue.requestBody.content['application/json'].schema.$ref).toBe(
+      '#/components/schemas/CreateQuoteInput',
+    );
+    expect(issue.responses['201'].content['application/json'].schema.$ref).toBe(
+      '#/components/schemas/AdminQuote',
+    );
+    expect(getQuote.responses['200'].content['application/json'].schema.$ref).toBe(
+      '#/components/schemas/Quote',
+    );
+    for (const name of ['CreateQuoteInput', 'AdminQuote', 'Quote']) {
+      expect(body.components.schemas[name]).toEqual(
+        canonical.components.schemas[name],
+      );
     }
     const {
       body: { csrfToken },

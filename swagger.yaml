@@ -3,7 +3,7 @@ info:
   title: Print It API
   description: |
     RESTful API for a 3D-printing platform for small parts and household replacement components.
-    The served reference covers the implemented Auth, Catalog categories, admin user-list, and Custom Requests routes.
+    The served reference covers the implemented Auth, Catalog categories, admin user-list, Custom Requests, and Quotes routes.
     The canonical target contract is maintained in docs/api/openapi.yaml.
   version: 1.0.0
   contact:
@@ -24,6 +24,8 @@ tags:
     description: Customer submissions and protected request photos
   - name: Admin - Requests
     description: Custom request review for administrators
+  - name: Quotes
+    description: Quotes for custom manufacturing
 
 components:
   securitySchemes:
@@ -497,6 +499,117 @@ components:
               type: integer
               minimum: 0
               description: Number of matching custom requests across all pages.
+
+    Quote:
+      type: object
+      required:
+        - id
+        - customRequestId
+        - preparedByAdminId
+        - quantity
+        - material
+        - unitPrice
+        - total
+        - currency
+        - estimatedProductionDays
+        - status
+        - expiresAt
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        customRequestId:
+          type: string
+          format: uuid
+        preparedByAdminId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+        material:
+          type: string
+          example: PETG
+        currency:
+          type: string
+          example: SYP
+          enum: [SYP]
+          description: 'عملة واحدة: الليرة السورية الجديدة (SYP). المبالغ كسلاسل عشرية بوحدة الليرة السورية الجديدة، وليست بوحدة فرعية.'
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          example: 5
+          description: Time until custom manufacturing is ready; included in quote.
+        notes:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [SENT, ACCEPTED, DECLINED, EXPIRED]
+        expiresAt:
+          type: string
+          format: date-time
+          description: Server assigns expiry exactly 7 days after createdAt; acceptance checks timestamp even if
+            status still SENT.
+        createdAt:
+          type: string
+          format: date-time
+        unitPrice:
+          type: string
+          example: '100.00'
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        total:
+          type: string
+          example: '300.00'
+          description: Quote total before delivery; unitPrice × quantity only; NO shipping and NO separate design
+            fee.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+    CreateQuoteInput:
+      type: object
+      required: [quantity, material, unitPrice, estimatedProductionDays]
+      additionalProperties: false
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        material:
+          type: string
+          minLength: 2
+          maxLength: 100
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+        notes:
+          type: string
+          maxLength: 2000
+        unitPrice:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '100.00'
+        estimatedCost:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          nullable: true
+          example: '170.00'
+          description: ADMIN ONLY estimated cost of fulfilling ALL units of the quote.
+      description: Server requires quantity to equal approved customRequest.quantity. Quote covers design + manufacturing
+        IN unitPrice; no separate design fee or shipping. Currency SYP. Quote amount = quantity × unitPrice. Valid
+        for exactly 7 days.
+    AdminQuote:
+      allOf:
+        - $ref: '#/components/schemas/Quote'
+        - type: object
+          properties:
+            estimatedCost:
+              type: string
+              nullable: true
+              pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+              example: '170.00'
+              description: 'ADMIN ONLY. Internal estimate for entire custom request and all units (not per unit).'
+      description: ADMIN ONLY. Includes optional estimated internal cost for the full quote.
 
 paths:
   # ==================== AUTH ====================
@@ -1431,3 +1544,112 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "429":
           $ref: "#/components/responses/AuthRateLimited"
+
+  /admin/custom-requests/{id}/quotes:
+    post:
+      tags: [Admin - Requests]
+      summary: Create and send a quote
+      operationId: adminCreateQuote
+      description: Requires a verified ADMIN session and a valid session-bound CSRF token. Issues one SENT quote
+        for an UNDER_REVIEW custom request and atomically sets the request to QUOTED. Quantity must match the request.
+        The admin supplies the proposed material and unit price, which includes design and manufacturing.
+        The total is unitPrice × quantity in SYP before delivery. The quote expires seven days after creation.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateQuoteInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuote'
+        '400':
+          description: Invalid fields, mismatched quantity, or total outside the supported SYP range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: A verified ADMIN session and a valid session-bound CSRF token are required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Custom request not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The request is ineligible for a quote or already has one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+
+  /quotes/{id}:
+    get:
+      tags: [Quotes]
+      summary: Read my offer/quotation
+      operationId: getQuote
+      description: The customer who owns the custom request can read the quote. A SENT quote is returned as
+        EXPIRED once it reaches expiresAt.
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The session must belong to a verified account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Quote not found or inaccessible to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
