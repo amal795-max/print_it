@@ -71,6 +71,8 @@ export async function configureHttp(
     '/custom-requests',
     '/custom-requests/{id}',
     '/custom-requests/{id}/attachments/{attachmentId}/content',
+    '/admin/custom-requests',
+    '/admin/custom-requests/{id}',
   ]);
   document.paths = Object.fromEntries(
     Object.entries(document.paths).filter(

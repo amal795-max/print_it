@@ -1,8 +1,10 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
+import { AdminReviewCustomRequestDto } from './admin-custom-request.dto.js';
 import {
   CreateCustomRequestDto,
   parseMeasurements,
+  ResubmitCustomRequestDto,
 } from './custom-request.dto.js';
 
 describe('CreateCustomRequestDto preferences', () => {
@@ -44,6 +46,66 @@ describe('CreateCustomRequestDto preferences', () => {
     });
     expect(validateSync(dto)).toEqual([]);
     expect(dto.preferredColor).toBe(preferredColor);
+  });
+});
+
+describe('ResubmitCustomRequestDto', () => {
+  const attachmentId = 'c7363772-17d0-41f9-805e-903e4709c757';
+  const dto = (input: object) =>
+    plainToInstance(ResubmitCustomRequestDto, {
+      status: 'SUBMITTED',
+      ...input,
+    });
+
+  it('accepts optional edits and normalizes a single multipart removal UUID', () => {
+    expect(validateSync(dto({}))).toEqual([]);
+    const updated = dto({
+      quantity: '3',
+      removeAttachmentIds: attachmentId.toUpperCase(),
+    });
+    expect(validateSync(updated)).toEqual([]);
+    expect(updated).toMatchObject({
+      quantity: 3,
+      removeAttachmentIds: [attachmentId],
+    });
+  });
+
+  it.each([
+    { status: 'NEEDS_INFO' },
+    { title: null },
+    { quantity: '1.5' },
+    { measurementsJson: false },
+    { preferredMaterial: 'PLA' },
+    { preferredColor: 'BLACK' },
+    { removeAttachmentIds: null },
+    { removeAttachmentIds: [attachmentId, attachmentId.toUpperCase()] },
+  ])('rejects invalid resubmission input %j', (input) => {
+    expect(
+      validateSync(dto(input), { whitelist: true, forbidNonWhitelisted: true }),
+    ).not.toEqual([]);
+  });
+});
+
+describe('AdminReviewCustomRequestDto', () => {
+  const errors = (input: object) =>
+    validateSync(plainToInstance(AdminReviewCustomRequestDto, input));
+
+  it.each([
+    { status: 'UNDER_REVIEW' },
+    { status: 'NEEDS_INFO', reviewNote: 'Width' },
+    { status: 'REJECTED', rejectionReason: 'x'.repeat(2000) },
+  ])('accepts documented review input for $status', (input) => {
+    expect(errors(input)).toEqual([]);
+  });
+
+  it.each([
+    { status: 'QUOTED' },
+    { status: 'NEEDS_INFO', reviewNote: null },
+    { status: 'NEEDS_INFO', reviewNote: '   \t ' },
+    { status: 'NEEDS_INFO', reviewNote: 'width\0' },
+    { status: 'REJECTED', rejectionReason: 'x'.repeat(2001) },
+  ])('rejects invalid review input %j', (input) => {
+    expect(errors(input)).not.toEqual([]);
   });
 });
 

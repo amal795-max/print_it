@@ -1,9 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
+import { PartialType, PickType } from '@nestjs/mapped-types';
 import { Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsIn,
   IsInt,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -61,6 +65,31 @@ export class CreateCustomRequestDto {
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   measurementsJson?: string;
+}
+
+export class ResubmitCustomRequestDto extends PartialType(
+  PickType(CreateCustomRequestDto, [
+    'title',
+    'description',
+    'quantity',
+    'measurementsJson',
+  ] as const),
+  { skipNullProperties: false },
+) {
+  @IsIn(['SUBMITTED'])
+  status!: 'SUBMITTED';
+
+  @Transform(({ value }: { value: unknown }) => {
+    const ids = Array.isArray(value) ? value : [value];
+    return ids.map((id: unknown) =>
+      typeof id === 'string' ? id.toLowerCase() : id,
+    );
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  removeAttachmentIds?: string[];
 }
 
 export class CustomRequestsPageDto {
