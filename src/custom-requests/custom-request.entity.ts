@@ -16,6 +16,8 @@ import { User } from '../users/user.entity.js';
 import type { Quote } from '../quotes/quote.entity.js';
 import type { RequestAttachment } from './request-attachment.entity.js';
 
+export const MAX_PREFERENCE_LENGTH = 120;
+
 export type CustomRequestType = 'BROKEN_PART' | 'FROM_IMAGE';
 export type CustomRequestStatus =
   'SUBMITTED' | 'UNDER_REVIEW' | 'NEEDS_INFO' | 'REJECTED' | 'QUOTED';
@@ -77,6 +79,22 @@ export class CustomRequest {
 
   @Column({ type: 'integer' })
   quantity!: number;
+
+  @Column({
+    name: 'preferred_material',
+    type: 'varchar',
+    length: MAX_PREFERENCE_LENGTH,
+    nullable: true,
+  })
+  preferredMaterial!: string | null;
+
+  @Column({
+    name: 'preferred_color',
+    type: 'varchar',
+    length: MAX_PREFERENCE_LENGTH,
+    nullable: true,
+  })
+  preferredColor!: string | null;
 
   @Column({ name: 'measurements_mm', type: 'jsonb', nullable: true })
   measurementsMm!: MeasurementsMm | null;

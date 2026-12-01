@@ -2565,6 +2565,8 @@ components:
       - title
       - description
       - quantity
+      - preferredMaterial
+      - preferredColor
       - status
       - attachments
       - createdAt
@@ -2594,6 +2596,18 @@ components:
           - type: object
             nullable: true
             enum: [null]
+        preferredMaterial:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 120
+          description: Customer's material preference, pending manufacturing review. Null if omitted.
+        preferredColor:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 120
+          description: Customer's color preference, which can describe several colors. Null if omitted.
         status:
           type: string
           enum:
@@ -2661,6 +2675,18 @@ components:
           description: Optional JSON string conforming to Measurements schema (multipart text field). All dimensions
             in mm.
           example: '{"lengthMm":45,"widthMm":22,"notes":"hole center uncertain"}'
+        preferredMaterial:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Optional material preference, pending manufacturing review. Trim surrounding whitespace before applying the length bounds. Blank text and embedded control characters are rejected.
+          example: Flexible TPU if available
+        preferredColor:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Optional color preference. May describe several colors. Trim surrounding whitespace before applying the length bounds. Blank text and embedded control characters are rejected.
+          example: Matte black with blue accents
         photos:
           type: array
           minItems: 1

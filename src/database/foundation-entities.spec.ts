@@ -22,7 +22,7 @@ const expectedColumns = {
     'id product_id sku material color price unit_cost currency fulfillment_mode stock_quantity estimated_production_days is_active created_at updated_at',
   product_images: 'id product_id storage_key alt_text sort_order created_at',
   custom_requests:
-    'id customer_id source_request_id type title description quantity measurements_mm status review_note rejection_reason created_at updated_at',
+    'id customer_id source_request_id type title description quantity preferred_material preferred_color measurements_mm status review_note rejection_reason created_at updated_at',
   request_attachments:
     'id request_id storage_key original_filename mime_type size_bytes created_at',
   quotes:
@@ -175,6 +175,17 @@ describe('database foundation metadata', () => {
         .findRelationWithPropertyPath('sourceRequest')?.inverseRelation
         ?.propertyName,
     ).toBe('reorders');
+  });
+
+  it('maps custom request preferences to nullable bounded text columns', () => {
+    const metadata = dataSource.getMetadata('custom_requests');
+    for (const field of ['preferredMaterial', 'preferredColor']) {
+      expect(metadata.findColumnWithPropertyName(field)).toMatchObject({
+        type: 'varchar',
+        isNullable: true,
+        length: '120',
+      });
+    }
   });
 
   it('preserves decimal money as strings and uses the documented storage types', () => {

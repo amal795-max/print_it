@@ -69,7 +69,7 @@ export class CustomRequestsController {
         // Multer rejects at its threshold, so allow the exact maximum.
         fileSize: MAX_PHOTO_BYTES + 1,
         files: MAX_PHOTOS,
-        fields: 6,
+        fields: 8,
         fieldSize: 128 * 1024,
         fieldNestingDepth: 0,
       },

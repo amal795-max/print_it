@@ -94,6 +94,8 @@ CREATE TABLE custom_requests (
   description TEXT NOT NULL,
   quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 100),
   measurements_mm JSONB,
+  preferred_material VARCHAR(120),
+  preferred_color VARCHAR(120),
   status VARCHAR(20) NOT NULL DEFAULT 'SUBMITTED'
     CHECK (status IN ('SUBMITTED','UNDER_REVIEW','NEEDS_INFO','REJECTED','QUOTED')),
   review_note TEXT,

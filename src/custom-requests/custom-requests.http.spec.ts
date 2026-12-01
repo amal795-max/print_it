@@ -247,6 +247,8 @@ describe('Custom Requests HTTP API', () => {
       const submission = upload(agent, token, {
         ...fields,
         measurementsJson: JSON.stringify(measurements),
+        preferredMaterial: '  Flexible TPU if available  ',
+        preferredColor: '  أسود مطفي مع حواف زرقاء  ',
       });
       const photos = [
         { file: png, fileName: 'قطعة.png', mimeType: 'image/png' },
@@ -268,6 +270,8 @@ describe('Custom Requests HTTP API', () => {
         id: stored.id,
         customerId: owner.id,
         quantity: 2,
+        preferredMaterial: 'Flexible TPU if available',
+        preferredColor: 'أسود مطفي مع حواف زرقاء',
         measurements,
         status: 'SUBMITTED',
         reviewNote: null,
@@ -286,6 +290,10 @@ describe('Custom Requests HTTP API', () => {
         }),
         createdAt: createdAt.toISOString(),
         updatedAt: createdAt.toISOString(),
+      });
+      expect(stored).toMatchObject({
+        preferredMaterial: 'Flexible TPU if available',
+        preferredColor: 'أسود مطفي مع حواف زرقاء',
       });
       expect(stored.attachments.map(({ sizeBytes }) => sizeBytes)).toEqual(
         photos.map(({ file }) => String(file.length)),
@@ -374,6 +382,11 @@ describe('Custom Requests HTTP API', () => {
       ['sourceRequestId', randomUUID()],
       ['material', 'PETG'],
       ['color', 'black'],
+      ['preferredMaterial', ' '],
+      ['preferredMaterial', 'A'.repeat(121)],
+      ['preferredColor', ''],
+      ['preferredColor', 'أ'.repeat(121)],
+      ['preferredColor', 'black\tblue'],
     ]) {
       const response = await withPng(
         upload(agent, token, { ...fields, [field]: value }),
@@ -384,6 +397,12 @@ describe('Custom Requests HTTP API', () => {
     }
     const duplicate = upload(agent, token).field('quantity', '3');
     await withPng(duplicate).expect(400);
+    await withPng(
+      upload(agent, token, { ...fields, preferredColor: 'blue' }).field(
+        'preferredColor',
+        'black',
+      ),
+    ).expect(400);
     const badMeasurements = await withPng(
       upload(agent, token, {
         ...fields,
@@ -410,7 +429,27 @@ describe('Custom Requests HTTP API', () => {
     const { agent, token } = await login();
     const foreign = await login(other);
     const first = (await withPng(upload(agent, token)).expect(201)).body;
-    const newest = (await withPng(upload(agent, token)).expect(201)).body;
+    const newest = (
+      await withPng(
+        upload(agent, token, {
+          ...fields,
+          preferredMaterial: 'Nylon',
+          preferredColor: 'أ'.repeat(120),
+        }),
+      ).expect(201)
+    ).body;
+    expect(first).toMatchObject({
+      preferredMaterial: null,
+      preferredColor: null,
+    });
+    expect(storedRequests.get(first.id)).toMatchObject({
+      preferredMaterial: null,
+      preferredColor: null,
+    });
+    expect(newest).toMatchObject({
+      preferredMaterial: 'Nylon',
+      preferredColor: 'أ'.repeat(120),
+    });
     const excluded = (
       await withPng(upload(foreign.agent, foreign.token)).expect(201)
     ).body;
@@ -443,6 +482,10 @@ describe('Custom Requests HTTP API', () => {
     });
     expect(requestRepository.find).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        select: expect.objectContaining({
+          preferredMaterial: true,
+          preferredColor: true,
+        }),
         where: { customerId: owner.id },
         order: { createdAt: 'DESC', id: 'DESC' },
         skip: 1,

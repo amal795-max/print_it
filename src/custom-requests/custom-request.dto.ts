@@ -11,15 +11,20 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
-import type {
-  CustomRequestType,
-  MeasurementsMm,
+import {
+  MAX_PREFERENCE_LENGTH,
+  type CustomRequestType,
+  type MeasurementsMm,
 } from './custom-request.entity.js';
 
 function formInteger({ value }: { value: unknown }): unknown {
   return typeof value === 'string' && value.length > 0 && !/\D/.test(value)
     ? Number(value)
     : value;
+}
+
+function trimPreference({ value }: { value: unknown }): unknown {
+  return typeof value === 'string' ? value.trim() : value;
 }
 
 export class CreateCustomRequestDto {
@@ -43,6 +48,20 @@ export class CreateCustomRequestDto {
   @Min(1)
   @Max(100)
   quantity!: number;
+
+  @Transform(trimPreference)
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/^[^\p{Cc}]+$/u)
+  @MaxLength(MAX_PREFERENCE_LENGTH)
+  preferredMaterial?: string;
+
+  @Transform(trimPreference)
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/^[^\p{Cc}]+$/u)
+  @MaxLength(MAX_PREFERENCE_LENGTH)
+  preferredColor?: string;
 
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
