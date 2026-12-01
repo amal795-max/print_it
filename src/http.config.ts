@@ -76,6 +76,9 @@ export async function configureHttp(
     '/admin/custom-requests/{id}/quotes',
     '/quotes/{id}',
     '/quotes/{id}/shipping-preview',
+    '/orders',
+    '/orders/{id}',
+    '/orders/{id}/payment-attempts',
   ]);
   document.paths = Object.fromEntries(
     Object.entries(document.paths).filter(

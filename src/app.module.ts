@@ -11,6 +11,8 @@ import { CustomRequestsModule } from './custom-requests/custom-requests.module.j
 import { foundationEntities } from './database/foundation-entities.js';
 import { CategoriesModule } from './catalog/categories/categories.module.js';
 import { QuotesModule } from './quotes/quotes.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 
 @Module({
   imports: [
@@ -38,6 +40,8 @@ import { QuotesModule } from './quotes/quotes.module.js';
     CustomRequestsModule,
     CategoriesModule,
     QuotesModule,
+    OrdersModule,
+    PaymentsModule,
   ],
   providers: [
     {

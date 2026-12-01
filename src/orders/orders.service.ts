@@ -2,12 +2,15 @@ import {
   ConflictException,
   Injectable,
   InternalServerErrorException,
+  NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { EntityManager } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
+import { type EntityManager, type Repository } from 'typeorm';
 import { sypAmountPattern } from '../common/syp-money.js';
 import type { CustomRequest } from '../custom-requests/custom-request.entity.js';
 import type { Quote } from '../quotes/quote.entity.js';
+import type { OrdersPageDto } from './dto/orders-page.dto.js';
 import type { ShippingAddressDto } from './dto/shipping-address.dto.js';
 import { OrderItem } from './order-item.entity.js';
 import { Order, type ShippingAddressSnapshot } from './order.entity.js';
@@ -16,14 +19,42 @@ const maxMoneyCents = 999_999_999_999n;
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @InjectRepository(Order)
+    private readonly orderRepository: Repository<Order>,
+  ) {}
+
+  async list(customerId: string, { page, limit }: OrdersPageDto) {
+    const [orders, total] = await this.orderRepository.findAndCount({
+      where: { customerId },
+      relations: { items: { review: true } },
+      order: { createdAt: 'DESC', id: 'ASC', items: { id: 'ASC' } },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return {
+      data: orders.map((order) => toOrderResponse(order, order.items)),
+      pagination: { page, limit, total },
+    };
+  }
+
+  async get(customerId: string, id: string) {
+    const order = await this.orderRepository.findOne({
+      where: { id, customerId },
+      relations: { items: { review: true } },
+      order: { items: { id: 'ASC' } },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    return toOrderResponse(order, order.items);
+  }
 
   async findByQuote(manager: EntityManager, quoteId: string) {
     const item = await manager.findOne(OrderItem, {
       where: { quoteId },
       relations: { order: true, review: true },
     });
-    return item ? toOrderResponse(item.order, item) : null;
+    return item ? toOrderResponse(item.order, [item]) : null;
   }
 
   priceCustomOrder(quote: Pick<Quote, 'total' | 'currency'>) {
@@ -84,7 +115,7 @@ export class OrdersService {
         estimatedProductionDays: quote.estimatedDays,
       }),
     );
-    return toOrderResponse(order, item);
+    return toOrderResponse(order, [item]);
   }
 
   private shippingFee() {
@@ -134,30 +165,28 @@ function toCents(value: string) {
   return BigInt(value.replace('.', ''));
 }
 
-function toOrderResponse(order: Order, item: OrderItem) {
+export function toOrderResponse(order: Order, items: OrderItem[]) {
   return {
     id: order.id,
     customerId: order.customerId,
     source: order.source,
     status: order.status,
-    items: [
-      {
-        id: item.id,
-        orderId: item.orderId,
-        sourceType: item.quoteId ? 'CUSTOM' : 'CATALOG',
-        productVariantId: item.productVariantId,
-        quoteId: item.quoteId,
-        title: item.titleSnapshot,
-        material: item.materialSnapshot,
-        color: item.colorSnapshot,
-        quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        lineTotal: item.lineTotal,
-        reviewed: Boolean(item.review),
-        fulfillmentMode: item.fulfillmentMode,
-        estimatedProductionDays: item.estimatedProductionDays,
-      },
-    ],
+    items: items.map((item) => ({
+      id: item.id,
+      orderId: item.orderId,
+      sourceType: item.quoteId ? 'CUSTOM' : 'CATALOG',
+      productVariantId: item.productVariantId,
+      quoteId: item.quoteId,
+      title: item.titleSnapshot,
+      material: item.materialSnapshot,
+      color: item.colorSnapshot,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      lineTotal: item.lineTotal,
+      reviewed: Boolean(item.review),
+      fulfillmentMode: item.fulfillmentMode,
+      estimatedProductionDays: item.estimatedProductionDays,
+    })),
     shippingAddress: order.shippingAddress,
     subtotal: order.subtotal,
     shippingFee: order.shippingFee,
