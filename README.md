@@ -86,6 +86,29 @@ Rerunning with matching details and passwords skips those accounts. A
 conflicting email or phone, or a mismatch in name, role, verification status,
 or password, aborts the transaction without changing existing users.
 
+## Order pricing configuration
+
+Set the fixed fee for supported demo deliveries in the backend `.env`.
+New demo prices use the new Syrian pound (SYP) and are represented as decimal
+strings with two places.
+
+```dotenv
+SHIPPING_FEE_SYP=300.00
+```
+
+The demo fee is 300.00 new Syrian pounds, equivalent to 30,000.00 old Syrian
+pounds for this demo. Delivery pricing has no shipping-provider integration.
+Missing or invalid configuration prevents a preview or a new acceptance.
+Review the denomination of historical sample prices before using them in a
+new demo. The application performs no currency conversion.
+
+Before confirming a quote, show the result of
+`GET /api/v1/quotes/{id}/shipping-preview`. Acceptance requires the preview's
+`shippingFee` as `expectedShippingFee` along with the shipping address. If the
+server returns `409 SHIPPING_PRICE_CHANGED`, refresh the preview and ask the
+customer to confirm again. The server calculates and saves the delivery fee
+and final total on the order.
+
 ## Run tests
 
 ```bash

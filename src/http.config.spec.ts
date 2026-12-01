@@ -461,7 +461,8 @@ describe('HTTP API v1 Auth', () => {
       '/admin/custom-requests': ['get'],
       '/admin/custom-requests/{id}': ['get', 'patch'],
       '/admin/custom-requests/{id}/quotes': ['post'],
-      '/quotes/{id}': ['get'],
+      '/quotes/{id}': ['get', 'patch'],
+      '/quotes/{id}/shipping-preview': ['get'],
     });
     const at = (path: string) => body.paths['/auth/' + path].post;
     const register = at('register').requestBody.content['application/json'];
