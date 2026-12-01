@@ -8,11 +8,12 @@ import {
   ManyToOne,
   OneToMany,
   PrimaryColumn,
+  UpdateDateColumn,
   type Relation,
 } from 'typeorm';
-import { Category } from './categories/entities/category.entity.js';
-import type { ProductImage } from './product-image.entity.js';
-import type { ProductVariant } from './product-variant.entity.js';
+import { Category } from '../../catalog/categories/entities/category.entity.js';
+import { ProductImage } from '../../catalog/product-image.entity.js';
+import { ProductVariant } from '../../catalog/product-variant.entity.js';
 
 @Entity('products')
 @Index('products_category_idx', ['categoryId'])
@@ -37,11 +38,14 @@ export class Product {
   @Column({ name: 'is_active', type: 'boolean', default: false })
   isActive!: boolean;
 
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz',update: false})
   createdAt!: Date;
-
-  @Column({ name: 'updated_at', type: 'timestamptz', default: () => 'now()' })
-  updatedAt!: Date;
+  
+  @UpdateDateColumn({ 
+    name: 'updated_at', 
+    type: 'timestamptz' 
+  })
+  updatedAt: Date;
 
   @ManyToOne(() => Category, (category) => category.products, {
     nullable: true,

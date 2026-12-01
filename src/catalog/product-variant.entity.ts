@@ -11,7 +11,7 @@ import {
   Unique,
   type Relation,
 } from 'typeorm';
-import { Product } from './product.entity.js';
+import { Product } from '../products/entities/product.entity.js';
 
 export type FulfillmentMode = 'IN_STOCK' | 'MADE_TO_ORDER';
 
