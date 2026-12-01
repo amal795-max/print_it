@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { IsNull, QueryFailedError, Raw, Repository } from 'typeorm';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
+import { hashUserPassword } from './user-password.js';
 import { User } from './user.entity.js';
 
 type CreateUserInput = {
@@ -26,7 +27,6 @@ function emailMatches(email: string) {
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
-  private readonly saltRounds = 12;
 
   constructor(
     @InjectRepository(User)
@@ -45,7 +45,7 @@ export class UsersService {
       throw new ConflictException('Email or phone is already in use');
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
+    const passwordHash = await hashUserPassword(dto.password);
     const user = this.userRepository.create({
       fullName: dto.fullName,
       email: dto.email,
