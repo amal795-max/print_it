@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CustomRequest } from '../custom-requests/custom-request.entity.js';
+import type { OrdersService } from '../orders/orders.service.js';
 import { Quote } from './quote.entity.js';
 import { QuotesService } from './quotes.service.js';
 
@@ -38,6 +39,7 @@ function setup() {
   const service = new QuotesService(
     repository as unknown as Repository<Quote>,
     { transaction } as unknown as DataSource,
+    {} as OrdersService,
   );
   return { manager, repository, transaction, service };
 }

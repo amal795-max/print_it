@@ -9,8 +9,8 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { sypAmountPattern } from '../../common/syp-money.js';
 
-const moneyPattern = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 const postgresTextPattern = /^[^\0\uD800-\uDFFF]*$/u;
 
 export class CreateQuoteDto {
@@ -26,7 +26,7 @@ export class CreateQuoteDto {
   material!: string;
 
   @IsString()
-  @Matches(moneyPattern)
+  @Matches(sypAmountPattern)
   unitPrice!: string;
 
   @IsInt()
@@ -42,6 +42,6 @@ export class CreateQuoteDto {
 
   @IsOptional()
   @IsString()
-  @Matches(moneyPattern)
+  @Matches(sypAmountPattern)
   estimatedCost?: string | null;
 }

@@ -16,7 +16,7 @@ Read `docs/api/FRONTEND_CHANGELOG_v1_3_AR.md` for the full field-level compariso
 - Product variants are `IN_STOCK` or `MADE_TO_ORDER`; product pictures are shared across its variants. `GET /products` can return `startingPrice`. Cart state remains in the browser, not a backend table or endpoint.
 - Custom requests start at `SUBMITTED` with text, optional measurements and 1–5 attached photos (JPEG/PNG/WebP; up to 10 MiB per photo). No draft or device-specific fields. States: `SUBMITTED`, `UNDER_REVIEW`, `NEEDS_INFO`, `REJECTED`, `QUOTED`.
 - Each Custom Request may have **one Quote** (7-day default validity); its `unitPrice` includes design and manufacture. Quote `total` equals `unitPrice × quantity` and excludes shipping; `estimatedCost` is internal to admins.
-- Fixed shipping is added **once at Order creation** and displayed in the Order before mock payment. `Order.total = subtotal + shippingFee`.
+- Show the fixed shipping fee and final total from `GET /quotes/{id}/shipping-preview` before the customer confirms a quote. Send the preview's `shippingFee` as `expectedShippingFee` on acceptance. On `409 SHIPPING_PRICE_CHANGED`, refresh the preview and ask for confirmation again. The server adds the fee once when creating the order. `Order.total = subtotal + shippingFee`.
 - Shipping address is a single `shippingAddress` object for both Catalog checkout and Custom Quote acceptance. **Required:** `recipientName`, `phone`, `city`, `details`. **Optional:** `latitude` and `longitude`, which must be supplied **together** or **both omitted**. The client must NOT send the previous address keys `fullName`, `region`, `street`, `postalCode` or `deliveryNotes` (nor `district`). Map coordinates do not change the fixed shipping fee. The backend validates the address DTO before storing it as a JSONB snapshot on the Order.
 - Custom Reorder is a **new request** with optional `sourceRequestId` based on a previous Custom Order that is `DELIVERED` or `CANCELLED`. The customer may review/modify the quantity; a new quote is required. Old request, quote and order stay unchanged.
 - An Order Item references **exactly one** of a catalog variant or a custom quote, and its own snapshot quantity and unit price. One review per Order Item after delivery. No order status history endpoint/table.
@@ -33,7 +33,7 @@ For same-site requests across origins, send `credentials: 'include'` and configu
 - The v1.4 logical diagrams and historical v1.3 files are linked in the [architecture index](../architecture/README.md).
 - `docs/architecture/schema_review.sql` is review DDL. Favorites require a future TypeORM migration and PostgreSQL verification.
 - Monetary representation, application validation, status transitions, ownership checks, concurrency and idempotency need service-layer tests. Static document checks are not runtime tests.
-- Agree the fixed shipping amount (configured on backend), final cookie/CSRF behavior, and upload storage before declaring implementation-ready.
+- Configure the approved demo shipping fee as documented in the project README. Confirm final cookie/CSRF behavior and upload storage before declaring implementation-ready.
 
 ## Suggested review checklist
 

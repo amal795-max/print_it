@@ -611,6 +611,224 @@ components:
               description: 'ADMIN ONLY. Internal estimate for entire custom request and all units (not per unit).'
       description: ADMIN ONLY. Includes optional estimated internal cost for the full quote.
 
+    Address:
+      type: object
+      description: Shipping-address snapshot saved in orders.shipping_address. Coordinates are optional delivery
+        guidance and do not affect the fixed shipping fee.
+      required: [recipientName, phone, city, details]
+      additionalProperties: false
+      properties:
+        recipientName:
+          type: string
+          minLength: 2
+          maxLength: 150
+        phone:
+          type: string
+          minLength: 5
+          maxLength: 30
+        city:
+          type: string
+          minLength: 2
+          maxLength: 120
+        details:
+          type: string
+          minLength: 4
+          maxLength: 500
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+      oneOf:
+        - required: [latitude, longitude]
+        - not:
+            anyOf:
+              - required: [latitude]
+              - required: [longitude]
+
+    AcceptQuoteInput:
+      type: object
+      required: [status, shippingAddress, expectedShippingFee]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ACCEPTED]
+        shippingAddress:
+          $ref: '#/components/schemas/Address'
+        expectedShippingFee:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          description: Fee confirmed by the customer from the preview. A mismatch prevents new acceptance. The server sets the actual fee.
+
+    DeclineQuoteInput:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [DECLINED]
+
+    QuoteDecisionInput:
+      oneOf:
+        - $ref: '#/components/schemas/AcceptQuoteInput'
+        - $ref: '#/components/schemas/DeclineQuoteInput'
+      discriminator:
+        propertyName: status
+        mapping:
+          ACCEPTED: '#/components/schemas/AcceptQuoteInput'
+          DECLINED: '#/components/schemas/DeclineQuoteInput'
+
+    OrderItem:
+      type: object
+      required:
+        - id
+        - orderId
+        - sourceType
+        - title
+        - quantity
+        - unitPrice
+        - lineTotal
+        - reviewed
+        - fulfillmentMode
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        sourceType:
+          type: string
+          enum: [CATALOG, CUSTOM]
+        productVariantId:
+          type: string
+          format: uuid
+          nullable: true
+        quoteId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        material:
+          type: string
+          nullable: true
+        color:
+          type: string
+          nullable: true
+        quantity:
+          type: integer
+          minimum: 1
+        unitPrice:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        lineTotal:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        reviewed:
+          type: boolean
+        fulfillmentMode:
+          type: string
+          enum: [IN_STOCK, MADE_TO_ORDER]
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+
+    Order:
+      type: object
+      required:
+        - id
+        - customerId
+        - source
+        - status
+        - items
+        - shippingAddress
+        - subtotal
+        - shippingFee
+        - total
+        - currency
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum: [CATALOG, CUSTOM]
+        status:
+          type: string
+          enum: [PENDING_PAYMENT, CONFIRMED, IN_PROGRESS, READY_FOR_DELIVERY, SHIPPED, DELIVERED, CANCELLED]
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        shippingAddress:
+          $ref: '#/components/schemas/Address'
+        subtotal:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        shippingFee:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        total:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        currency:
+          type: string
+          enum: [SYP]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    QuoteDecisionResponse:
+      type: object
+      required: [quote, order]
+      properties:
+        quote:
+          $ref: '#/components/schemas/Quote'
+        order:
+          description: Order created/reused for ACCEPTED, null for DECLINED.
+          anyOf:
+            - $ref: '#/components/schemas/Order'
+            - type: object
+              nullable: true
+              enum: [null]
+
+    QuoteShippingPreview:
+      type: object
+      required: [subtotal, shippingFee, total, currency]
+      properties:
+        subtotal:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        shippingFee:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        total:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          description: Subtotal plus the current fixed shipping fee.
+        currency:
+          type: string
+          enum: [SYP]
+          description: New Syrian pound.
+
 paths:
   # ==================== AUTH ====================
   /auth/csrf-token:
@@ -1653,3 +1871,128 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
           $ref: '#/components/responses/AuthRateLimited'
+    patch:
+      tags: [Quotes]
+      summary: Accept or decline a quote
+      operationId: decideQuote
+      description: A verified customer may accept or decline their own SENT, unexpired quote. ACCEPTED requires
+        shippingAddress and expectedShippingFee (the shippingFee from the preview). It creates one PENDING_PAYMENT
+        custom order with the current fixed shipping fee.
+        Repeated ACCEPTED returns the original order at its stored price. DECLINED creates no order.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteDecisionInput'
+      responses:
+        '200':
+          description: Quote decision and its custom order, or null order for a decline.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteDecisionResponse'
+        '400':
+          description: Invalid decision or shipping-address fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: A verified CUSTOMER session and valid session-bound CSRF token are required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Quote not found or inaccessible to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Quote decision conflict or SHIPPING_PRICE_CHANGED. Refresh the preview and reconfirm if the fee changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+        '500':
+          description: Shipping pricing could not be calculated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /quotes/{id}/shipping-preview:
+    get:
+      tags: [Quotes]
+      summary: Preview shipping and the order total
+      operationId: previewQuoteShipping
+      description: Shows the current fixed shipping fee and prospective order total for the verified customer's own
+        SENT, unexpired quote. The preview creates no order and does not change the quote.
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Current order pricing in new Syrian pounds.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteShippingPreview'
+        '401':
+          description: Session missing or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: A verified CUSTOMER session is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Quote not found or inaccessible to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The quote is expired or has already been decided.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+        '500':
+          description: Shipping pricing could not be calculated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'

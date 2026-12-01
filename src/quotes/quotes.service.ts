@@ -9,18 +9,22 @@ import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
 import { CustomRequest } from '../custom-requests/custom-request.entity.js';
+import { OrdersService } from '../orders/orders.service.js';
 import type { CreateQuoteDto } from './dto/create-quote.dto.js';
+import type { QuoteDecisionDto } from './dto/quote-decision.dto.js';
 import { Quote } from './quote.entity.js';
 
 const quoteLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 const maxTotalCents = 999_999_999_999n; // NUMERIC(12,2)
 const quoteRequestUniqueConstraint = 'REL_0c53b33e44ecbc5e82486c076a';
+const quoteOrderUniqueConstraint = 'REL_a8f5a693afa8e527e2bd700c64';
 
 @Injectable()
 export class QuotesService {
   constructor(
     @InjectRepository(Quote) private readonly quotes: Repository<Quote>,
     private readonly dataSource: DataSource,
+    private readonly orders: OrdersService,
   ) {}
 
   async issue(requestId: string, adminId: string, input: CreateQuoteDto) {
@@ -98,6 +102,93 @@ export class QuotesService {
     }
     return response;
   }
+
+  async decide(id: string, customerId: string, input: QuoteDecisionDto) {
+    try {
+      return await this.decideInTransaction(id, customerId, input);
+    } catch (error) {
+      if (isPgError(error, '23505', quoteOrderUniqueConstraint)) {
+        return this.recoverAcceptedDecision(id, customerId, input);
+      }
+      if (isPgError(error, '40001') || isPgError(error, '40P01')) {
+        throw new ConflictException({
+          code: 'DECISION_CONFLICT',
+          message: 'The quote decision conflicted with another request; retry',
+        });
+      }
+      throw error;
+    }
+  }
+
+  async previewShipping(id: string, customerId: string) {
+    const quote = await this.quotes.findOneBy({
+      id,
+      request: { customerId },
+    });
+    if (!quote) throw new NotFoundException('Quote not found');
+    assertDecidable(quote);
+    return this.orders.priceCustomOrder(quote);
+  }
+
+  private decideInTransaction(
+    id: string,
+    customerId: string,
+    input: QuoteDecisionDto,
+  ) {
+    return this.dataSource.transaction('READ COMMITTED', async (manager) => {
+      const quote = await manager.findOne(Quote, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!quote) throw new NotFoundException('Quote not found');
+
+      const request = await manager.findOne(CustomRequest, {
+        where: { id: quote.requestId, customerId },
+      });
+      if (!request) throw new NotFoundException('Quote not found');
+
+      if (input.status === 'ACCEPTED' && quote.status === 'ACCEPTED') {
+        const order = await this.orders.findByQuote(manager, quote.id);
+        if (!order) throw invalidDecision('Accepted quote has no order');
+        return { quote: toQuoteResponse(quote), order };
+      }
+
+      assertDecidable(quote);
+
+      if (input.status === 'DECLINED') {
+        await manager.update(Quote, quote.id, { status: 'DECLINED' });
+        quote.status = 'DECLINED';
+        return { quote: toQuoteResponse(quote), order: null };
+      }
+
+      const existingOrder = await this.orders.findByQuote(manager, quote.id);
+      if (existingOrder) {
+        throw invalidDecision('Quote already has an order');
+      }
+
+      await manager.update(Quote, quote.id, { status: 'ACCEPTED' });
+      quote.status = 'ACCEPTED';
+      const order = await this.orders.createCustom(
+        manager,
+        quote,
+        request,
+        input.shippingAddress!,
+        input.expectedShippingFee!,
+      );
+      return { quote: toQuoteResponse(quote), order };
+    });
+  }
+
+  private async recoverAcceptedDecision(
+    id: string,
+    customerId: string,
+    input: QuoteDecisionDto,
+  ) {
+    if (input.status !== 'ACCEPTED') {
+      throw invalidDecision('Quote already has an order');
+    }
+    return this.decideInTransaction(id, customerId, input);
+  }
 }
 
 function calculateTotal(unitPrice: string, quantity: number) {
@@ -114,6 +205,31 @@ function invalidState() {
     code: 'INVALID_STATE',
     message: 'A quote requires an under-review custom request without a quote',
   });
+}
+
+function invalidDecision(message: string) {
+  return new ConflictException({ code: 'INVALID_STATE', message });
+}
+
+function assertDecidable(quote: Quote) {
+  if (quote.status !== 'SENT') {
+    throw invalidDecision(`Quote is already ${quote.status}`);
+  }
+  if (quote.expiresAt.getTime() <= Date.now()) {
+    throw invalidDecision('Quote has expired');
+  }
+}
+
+function isPgError(error: unknown, code: string, constraint?: string) {
+  if (!(error instanceof QueryFailedError)) return false;
+  const driverError = error.driverError as {
+    code?: unknown;
+    constraint?: unknown;
+  };
+  return (
+    driverError.code === code &&
+    (constraint === undefined || driverError.constraint === constraint)
+  );
 }
 
 function toQuoteResponse(quote: Quote) {
