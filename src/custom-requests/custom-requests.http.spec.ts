@@ -10,15 +10,19 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { DataSource, type FindManyOptions, type FindOneOptions } from 'typeorm';
 import { OtpService } from '../authentication/otp/otp.service.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../config/session.config.js';
 import { configureHttp } from '../http.config.js';
 import { Quote } from '../quotes/quote.entity.js';
-import { UserRole } from '../users/user-role.enum.js';
 import { UsersService } from '../users/users.service.js';
 import {
   AttachmentStorage,
   LocalAttachmentStorage,
 } from './attachment-storage.js';
+import {
+  COLOR_PREFERENCES,
+  MATERIAL_PREFERENCES,
+} from './custom-request-preferences.js';
 import { CustomRequest } from './custom-request.entity.js';
 import { CustomRequestsModule } from './custom-requests.module.js';
 import { RequestAttachment } from './request-attachment.entity.js';
@@ -247,8 +251,8 @@ describe('Custom Requests HTTP API', () => {
       const submission = upload(agent, token, {
         ...fields,
         measurementsJson: JSON.stringify(measurements),
-        preferredMaterial: '  Flexible TPU if available  ',
-        preferredColor: '  أسود مطفي مع حواف زرقاء  ',
+        preferredMaterial: 'TPU',
+        preferredColor: 'MULTICOLOR',
       });
       const photos = [
         { file: png, fileName: 'قطعة.png', mimeType: 'image/png' },
@@ -270,8 +274,8 @@ describe('Custom Requests HTTP API', () => {
         id: stored.id,
         customerId: owner.id,
         quantity: 2,
-        preferredMaterial: 'Flexible TPU if available',
-        preferredColor: 'أسود مطفي مع حواف زرقاء',
+        preferredMaterial: 'TPU',
+        preferredColor: 'MULTICOLOR',
         measurements,
         status: 'SUBMITTED',
         reviewNote: null,
@@ -292,8 +296,8 @@ describe('Custom Requests HTTP API', () => {
         updatedAt: createdAt.toISOString(),
       });
       expect(stored).toMatchObject({
-        preferredMaterial: 'Flexible TPU if available',
-        preferredColor: 'أسود مطفي مع حواف زرقاء',
+        preferredMaterial: 'TPU',
+        preferredColor: 'MULTICOLOR',
       });
       expect(stored.attachments.map(({ sizeBytes }) => sizeBytes)).toEqual(
         photos.map(({ file }) => String(file.length)),
@@ -383,14 +387,20 @@ describe('Custom Requests HTTP API', () => {
       ['material', 'PETG'],
       ['color', 'black'],
       ['preferredMaterial', ' '],
-      ['preferredMaterial', 'A'.repeat(121)],
+      ['preferredMaterial', 'Nylon'],
+      ['preferredMaterial', 'petg'],
+      ['preferredMaterial', ' PETG '],
+      ['preferredMaterial', 'MULTICOLOR'],
       ['preferredColor', ''],
-      ['preferredColor', 'أ'.repeat(121)],
+      ['preferredColor', 'أزرق مطفي'],
       ['preferredColor', 'black\tblue'],
+      ['preferredColor', 'BLACK '],
+      ['preferredColor', 'PLA'],
     ]) {
       const response = await withPng(
         upload(agent, token, { ...fields, [field]: value }),
       ).expect(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
       expect(response.body.error.details.fields).toContainEqual(
         expect.objectContaining({ field }),
       );
@@ -398,9 +408,9 @@ describe('Custom Requests HTTP API', () => {
     const duplicate = upload(agent, token).field('quantity', '3');
     await withPng(duplicate).expect(400);
     await withPng(
-      upload(agent, token, { ...fields, preferredColor: 'blue' }).field(
+      upload(agent, token, { ...fields, preferredColor: 'BLUE' }).field(
         'preferredColor',
-        'black',
+        'BLACK',
       ),
     ).expect(400);
     const badMeasurements = await withPng(
@@ -425,7 +435,7 @@ describe('Custom Requests HTTP API', () => {
     expect(dataSource.transaction).not.toHaveBeenCalled();
   });
 
-  it('paginates only the customer’s requests and maps existing review and quote metadata', async () => {
+  it('paginates only the customer’s requests and preserves saved legacy preferences and quote metadata', async () => {
     const { agent, token } = await login();
     const foreign = await login(other);
     const first = (await withPng(upload(agent, token)).expect(201)).body;
@@ -433,8 +443,8 @@ describe('Custom Requests HTTP API', () => {
       await withPng(
         upload(agent, token, {
           ...fields,
-          preferredMaterial: 'Nylon',
-          preferredColor: 'أ'.repeat(120),
+          preferredMaterial: 'PETG',
+          preferredColor: 'BLUE',
         }),
       ).expect(201)
     ).body;
@@ -447,15 +457,20 @@ describe('Custom Requests HTTP API', () => {
       preferredColor: null,
     });
     expect(newest).toMatchObject({
-      preferredMaterial: 'Nylon',
-      preferredColor: 'أ'.repeat(120),
+      preferredMaterial: 'PETG',
+      preferredColor: 'BLUE',
     });
     const excluded = (
       await withPng(upload(foreign.agent, foreign.token)).expect(201)
     ).body;
     const later = new Date('2026-02-01T00:00:00.000Z');
     const quoteId = randomUUID();
+    const legacyPreferences = {
+      preferredMaterial: 'Nylon if available',
+      preferredColor: 'أسود مطفي مع حواف زرقاء',
+    };
     Object.assign(storedRequests.get(newest.id)!, {
+      ...legacyPreferences,
       createdAt: later,
       updatedAt: later,
       status: 'QUOTED',
@@ -466,6 +481,7 @@ describe('Custom Requests HTTP API', () => {
     });
     const expectedNewest = {
       ...newest,
+      ...legacyPreferences,
       createdAt: later.toISOString(),
       updatedAt: later.toISOString(),
       status: 'QUOTED',
@@ -502,6 +518,35 @@ describe('Custom Requests HTTP API', () => {
     await agent.get(`${base}/${excluded.id}`).expect(404);
     await agent.get(`${base}/not-a-uuid`).expect(404);
     await foreign.agent.get(`${base}/${newest.id}`).expect(404);
+  });
+
+  it('serves multipart preference enums and nullable string responses in Swagger', async () => {
+    const { body } = await request(app.getHttpServer())
+      .get('/api/docs-json')
+      .expect(200);
+    const create =
+      body.paths['/custom-requests'].post.requestBody.content[
+        'multipart/form-data'
+      ];
+    expect(create.schema.$ref).toBe(
+      '#/components/schemas/CreateCustomMultipart',
+    );
+    const { CreateCustomMultipart, CustomRequest } = body.components.schemas;
+    for (const [field, values] of [
+      ['preferredMaterial', MATERIAL_PREFERENCES],
+      ['preferredColor', COLOR_PREFERENCES],
+    ] as const) {
+      expect(CreateCustomMultipart.required).not.toContain(field);
+      expect(CreateCustomMultipart.properties[field]).toMatchObject({
+        type: 'string',
+        enum: values,
+      });
+      expect(CustomRequest.properties[field]).toMatchObject({
+        type: 'string',
+        nullable: true,
+      });
+      expect(CustomRequest.properties[field]).not.toHaveProperty('enum');
+    }
   });
 
   it('streams private image bytes only to the owner or an administrator', async () => {

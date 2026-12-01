@@ -521,7 +521,7 @@
           <mxGeometry x="406" y="233" width="182" height="30" as="geometry" />
         </mxCell>
         <mxCell id="tbl_all_custom_requests" value="" style="group;container=1;collapsible=0;rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#92400E;strokeWidth=2;shadow=0;" vertex="1" parent="1">
-          <mxGeometry x="720" y="1187" width="588" height="481" as="geometry" />
+          <mxGeometry x="720" y="1187" width="588" height="541" as="geometry" />
         </mxCell>
         <mxCell id="tbl_all_custom_requests_head" value="CUSTOM_REQUESTS" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#92400E;strokeColor=#92400E;fontColor=#FFFFFF;fontStyle=1;fontSize=21;align=left;verticalAlign=middle;spacingLeft=20;" vertex="1" parent="tbl_all_custom_requests">
           <mxGeometry x="0" y="0" width="588" height="51" as="geometry" />
@@ -651,6 +651,24 @@
         </mxCell>
         <mxCell id="tbl_all_custom_requests_row12_2" value="NOT NULL, DEFAULT" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#526173;fontStyle=0;fontSize=14;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_all_custom_requests">
           <mxGeometry x="406" y="443" width="182" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_all_custom_requests_row13_0" value="preferred_material" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#F7FAFC;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#172A45;fontStyle=1;fontSize=15;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_all_custom_requests">
+          <mxGeometry x="0" y="473" width="250" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_all_custom_requests_row13_1" value="VARCHAR(120)" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#F7FAFC;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#172A45;fontStyle=0;fontSize=15;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_all_custom_requests">
+          <mxGeometry x="250" y="473" width="156" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_all_custom_requests_row13_2" value="NULLABLE" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#F7FAFC;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#526173;fontStyle=0;fontSize=14;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_all_custom_requests">
+          <mxGeometry x="406" y="473" width="182" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_all_custom_requests_row14_0" value="preferred_color" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#172A45;fontStyle=1;fontSize=15;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_all_custom_requests">
+          <mxGeometry x="0" y="503" width="250" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_all_custom_requests_row14_1" value="VARCHAR(120)" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#172A45;fontStyle=0;fontSize=15;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_all_custom_requests">
+          <mxGeometry x="250" y="503" width="156" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_all_custom_requests_row14_2" value="NULLABLE" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#526173;fontStyle=0;fontSize=14;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_all_custom_requests">
+          <mxGeometry x="406" y="503" width="182" height="30" as="geometry" />
         </mxCell>
         <mxCell id="tbl_all_request_attachments" value="" style="group;container=1;collapsible=0;rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#92400E;strokeWidth=2;shadow=0;" vertex="1" parent="1">
           <mxGeometry x="1370" y="165" width="588" height="301" as="geometry" />
@@ -2117,7 +2135,7 @@
           <mxGeometry x="406" y="323" width="182" height="30" as="geometry" />
         </mxCell>
         <mxCell id="tbl_custom_custom_requests" value="" style="group;container=1;collapsible=0;rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#92400E;strokeWidth=2;shadow=0;" vertex="1" parent="1">
-          <mxGeometry x="750" y="160" width="588" height="481" as="geometry" />
+          <mxGeometry x="750" y="160" width="588" height="541" as="geometry" />
         </mxCell>
         <mxCell id="tbl_custom_custom_requests_head" value="CUSTOM_REQUESTS" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#92400E;strokeColor=#92400E;fontColor=#FFFFFF;fontStyle=1;fontSize=21;align=left;verticalAlign=middle;spacingLeft=20;" vertex="1" parent="tbl_custom_custom_requests">
           <mxGeometry x="0" y="0" width="588" height="51" as="geometry" />
@@ -2247,6 +2265,24 @@
         </mxCell>
         <mxCell id="tbl_custom_custom_requests_row12_2" value="NOT NULL, DEFAULT" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#526173;fontStyle=0;fontSize=14;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_custom_custom_requests">
           <mxGeometry x="406" y="443" width="182" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_custom_custom_requests_row13_0" value="preferred_material" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#F7FAFC;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#172A45;fontStyle=1;fontSize=15;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_custom_custom_requests">
+          <mxGeometry x="0" y="473" width="250" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_custom_custom_requests_row13_1" value="VARCHAR(120)" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#F7FAFC;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#172A45;fontStyle=0;fontSize=15;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_custom_custom_requests">
+          <mxGeometry x="250" y="473" width="156" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_custom_custom_requests_row13_2" value="NULLABLE" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#F7FAFC;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#526173;fontStyle=0;fontSize=14;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_custom_custom_requests">
+          <mxGeometry x="406" y="473" width="182" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_custom_custom_requests_row14_0" value="preferred_color" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#172A45;fontStyle=1;fontSize=15;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_custom_custom_requests">
+          <mxGeometry x="0" y="503" width="250" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_custom_custom_requests_row14_1" value="VARCHAR(120)" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#172A45;fontStyle=0;fontSize=15;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_custom_custom_requests">
+          <mxGeometry x="250" y="503" width="156" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_custom_custom_requests_row14_2" value="NULLABLE" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#E0E7EF;strokeWidth=0.5;fontColor=#526173;fontStyle=0;fontSize=14;align=left;verticalAlign=middle;spacingLeft=12;" vertex="1" parent="tbl_custom_custom_requests">
+          <mxGeometry x="406" y="503" width="182" height="30" as="geometry" />
         </mxCell>
         <mxCell id="tbl_custom_request_attachments" value="" style="group;container=1;collapsible=0;rounded=0;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#92400E;strokeWidth=2;shadow=0;" vertex="1" parent="1">
           <mxGeometry x="1450" y="160" width="588" height="301" as="geometry" />

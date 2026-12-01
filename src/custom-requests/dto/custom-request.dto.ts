@@ -12,19 +12,20 @@ import {
   ValidateIf,
 } from 'class-validator';
 import {
-  MAX_PREFERENCE_LENGTH,
-  type CustomRequestType,
-  type MeasurementsMm,
-} from './custom-request.entity.js';
+  COLOR_PREFERENCES,
+  MATERIAL_PREFERENCES,
+  type ColorPreference,
+  type MaterialPreference,
+} from '../custom-request-preferences.js';
+import type {
+  CustomRequestType,
+  MeasurementsMm,
+} from '../custom-request.entity.js';
 
 function formInteger({ value }: { value: unknown }): unknown {
   return typeof value === 'string' && value.length > 0 && !/\D/.test(value)
     ? Number(value)
     : value;
-}
-
-function trimPreference({ value }: { value: unknown }): unknown {
-  return typeof value === 'string' ? value.trim() : value;
 }
 
 export class CreateCustomRequestDto {
@@ -49,19 +50,13 @@ export class CreateCustomRequestDto {
   @Max(100)
   quantity!: number;
 
-  @Transform(trimPreference)
   @ValidateIf((_, value) => value !== undefined)
-  @IsString()
-  @Matches(/^[^\p{Cc}]+$/u)
-  @MaxLength(MAX_PREFERENCE_LENGTH)
-  preferredMaterial?: string;
+  @IsIn(MATERIAL_PREFERENCES)
+  preferredMaterial?: MaterialPreference;
 
-  @Transform(trimPreference)
   @ValidateIf((_, value) => value !== undefined)
-  @IsString()
-  @Matches(/^[^\p{Cc}]+$/u)
-  @MaxLength(MAX_PREFERENCE_LENGTH)
-  preferredColor?: string;
+  @IsIn(COLOR_PREFERENCES)
+  preferredColor?: ColorPreference;
 
   @ValidateIf((_, value) => value !== undefined)
   @IsString()

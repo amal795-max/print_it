@@ -6,15 +6,15 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type FindManyOptions, type Repository } from 'typeorm';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
-import { UserRole } from '../users/user-role.enum.js';
 import { AttachmentStorage } from './attachment-storage.js';
+import { CustomRequest } from './custom-request.entity.js';
 import {
   parseMeasurements,
   type CreateCustomRequestDto,
   type CustomRequestsPageDto,
-} from './custom-request.dto.js';
-import { CustomRequest } from './custom-request.entity.js';
+} from './dto/custom-request.dto.js';
 import { RequestAttachment } from './request-attachment.entity.js';
 import {
   MAX_PHOTOS,

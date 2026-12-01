@@ -22,14 +22,14 @@ import type { Request } from 'express';
 import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
 import { RolesGuard } from '../authentication/roles/roles.guard.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
-import { UserRole } from '../users/user-role.enum.js';
+import { CustomRequestsService } from './custom-requests.service.js';
 import {
   CreateCustomRequestDto,
   CustomRequestsPageDto,
-} from './custom-request.dto.js';
-import { CustomRequestsService } from './custom-requests.service.js';
+} from './dto/custom-request.dto.js';
 import {
   isPhotoMimeType,
   MAX_PHOTO_BYTES,

@@ -2599,15 +2599,13 @@ components:
         preferredMaterial:
           type: string
           nullable: true
-          minLength: 1
           maxLength: 120
-          description: Customer's material preference, pending manufacturing review. Null if omitted.
+          description: Saved material preference, pending manufacturing review. May contain legacy free text or null if omitted.
         preferredColor:
           type: string
           nullable: true
-          minLength: 1
           maxLength: 120
-          description: Customer's color preference, which can describe several colors. Null if omitted.
+          description: Saved color preference, pending manufacturing review. May contain legacy free text or null if omitted.
         status:
           type: string
           enum:
@@ -2677,16 +2675,16 @@ components:
           example: '{"lengthMm":45,"widthMm":22,"notes":"hole center uncertain"}'
         preferredMaterial:
           type: string
-          minLength: 1
-          maxLength: 120
-          description: Optional material preference, pending manufacturing review. Trim surrounding whitespace before applying the length bounds. Blank text and embedded control characters are rejected.
-          example: Flexible TPU if available
+          enum: [PLA, PETG, TPU, OTHER, NOT_SURE]
+          description: Optional customer material preference, pending manufacturing review. Values are case-sensitive.
+            For OTHER, details may be added in the description field. Availability depends on manufacturing review.
+          example: PETG
         preferredColor:
           type: string
-          minLength: 1
-          maxLength: 120
-          description: Optional color preference. May describe several colors. Trim surrounding whitespace before applying the length bounds. Blank text and embedded control characters are rejected.
-          example: Matte black with blue accents
+          enum: [BLACK, WHITE, GRAY, RED, BLUE, GREEN, YELLOW, SILVER, MULTICOLOR, OTHER, NOT_SURE]
+          description: Optional customer color preference, pending manufacturing review. Values are case-sensitive.
+            For OTHER or MULTICOLOR, details may be added in the description field. Availability depends on manufacturing review.
+          example: MULTICOLOR
         photos:
           type: array
           minItems: 1
