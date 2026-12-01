@@ -109,6 +109,45 @@ server returns `409 SHIPPING_PRICE_CHANGED`, refresh the preview and ask the
 customer to confirm again. The server calculates and saves the delivery fee
 and final total on the order.
 
+## Customer orders and demo payments
+
+Verified customer sessions can read only their own orders:
+
+- `GET /api/v1/orders?page=1&limit=20` returns `{ data, pagination }`.
+- `GET /api/v1/orders/{id}` returns the order, item snapshots, review flags,
+  decimal SYP amounts, and the saved shipping-address snapshot.
+- `GET /api/v1/orders/{id}/payment-attempts` returns that order's mock attempts.
+
+The payment flow is **MOCK/DEMO ONLY**. It makes no banking, Sham Cash, payment
+provider, credential, or other external network call. The write route is disabled
+by default and is available only when `NODE_ENV` is exactly `development` or
+`test`. To opt in for a local or disposable test environment, set:
+
+```dotenv
+NODE_ENV=development
+MOCK_PAYMENTS_ENABLED=true
+```
+
+After login, fetch a fresh CSRF token and submit it with the session cookie,
+an 8–128 character `Idempotency-Key`, and one canonical scenario:
+
+```http
+POST /api/v1/orders/{id}/payment-attempts
+X-CSRF-Token: <session-bound token>
+Idempotency-Key: <one key per logical attempt>
+Content-Type: application/json
+
+{"testScenario":"SUCCESS"}
+```
+
+`SUCCESS` records a `SUCCEEDED` attempt and atomically moves an eligible order
+from `PENDING_PAYMENT` to `CONFIRMED`. `FAILURE` records a `FAILED` attempt with
+`SIMULATED_FAILURE` and leaves the order pending. Amount and `SYP` currency always
+come from the persisted order; the request cannot supply a total. A replay with
+the same key and body returns HTTP 200, while a new attempt returns HTTP 201.
+Mock success does not start manufacturing or mark an order ready, shipped, or
+delivered.
+
 ## Run tests
 
 ```bash

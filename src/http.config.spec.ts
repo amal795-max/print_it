@@ -463,6 +463,9 @@ describe('HTTP API v1 Auth', () => {
       '/admin/custom-requests/{id}/quotes': ['post'],
       '/quotes/{id}': ['get', 'patch'],
       '/quotes/{id}/shipping-preview': ['get'],
+      '/orders': ['get'],
+      '/orders/{id}': ['get'],
+      '/orders/{id}/payment-attempts': ['get', 'post'],
     });
     const at = (path: string) => body.paths['/auth/' + path].post;
     const register = at('register').requestBody.content['application/json'];
@@ -553,9 +556,9 @@ describe('HTTP API v1 Auth', () => {
     expect(issue.responses['201'].content['application/json'].schema.$ref).toBe(
       '#/components/schemas/AdminQuote',
     );
-    expect(getQuote.responses['200'].content['application/json'].schema.$ref).toBe(
-      '#/components/schemas/Quote',
-    );
+    expect(
+      getQuote.responses['200'].content['application/json'].schema.$ref,
+    ).toBe('#/components/schemas/Quote');
     for (const name of ['CreateQuoteInput', 'AdminQuote', 'Quote']) {
       expect(body.components.schemas[name]).toEqual(
         canonical.components.schemas[name],

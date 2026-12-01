@@ -800,7 +800,9 @@ describe('Quotes HTTP API', () => {
       ['status'],
     );
     expect(response.body.components.schemas.Order).toBeDefined();
-    expect(response.body.paths['/orders']).toBeUndefined();
+    expect(response.body.paths['/orders']).toEqual({
+      get: expect.objectContaining({ operationId: 'listMyOrders' }),
+    });
   });
 
   it('returns one creation and one conflict for concurrent quote submissions', async () => {
