@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type FindManyOptions, type Repository } from 'typeorm';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
-import { UserRole } from '../users/user-role.enum.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { AttachmentStorage } from './attachment-storage.js';
 import {
   parseMeasurements,

@@ -13,7 +13,7 @@ import { OtpService } from '../authentication/otp/otp.service.js';
 import { createSessionMiddleware } from '../config/session.config.js';
 import { configureHttp } from '../http.config.js';
 import { Quote } from '../quotes/quote.entity.js';
-import { UserRole } from '../users/user-role.enum.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { UsersService } from '../users/users.service.js';
 import {
   AttachmentStorage,

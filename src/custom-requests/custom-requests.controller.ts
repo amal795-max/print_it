@@ -18,13 +18,20 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import {
+  ApiCookieAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
 import { RolesGuard } from '../authentication/roles/roles.guard.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
-import { UserRole } from '../users/user-role.enum.js';
 import {
   CreateCustomRequestDto,
   CustomRequestsPageDto,
@@ -55,6 +62,8 @@ const attachmentIdPipe = new ParseUUIDPipe({
   exceptionFactory: () => new NotFoundException('Attachment not found'),
 });
 
+@ApiTags('Custom Requests')
+@ApiCookieAuth('SessionCookie')
 @Controller('custom-requests')
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.CUSTOMER)
@@ -62,6 +71,9 @@ export class CustomRequestsController {
   constructor(private readonly requests: CustomRequestsService) {}
 
   @Post()
+  @ApiSecurity('CsrfToken')
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Create and submit custom request with photos' })
   @UseGuards(MultipartFormGuard)
   @UseInterceptors(
     FilesInterceptor('photos', MAX_PHOTOS, {
@@ -97,6 +109,7 @@ export class CustomRequestsController {
   }
 
   @Get()
+  @ApiOperation({ summary: 'List my custom requests' })
   @Header('Cache-Control', 'private, no-store')
   list(
     @CurrentUser('id') customerId: string,
@@ -106,6 +119,7 @@ export class CustomRequestsController {
   }
 
   @Get(':id')
+  @ApiOperation({ summary: 'Get own custom request' })
   @Header('Cache-Control', 'private, no-store')
   get(
     @CurrentUser('id') customerId: string,
@@ -116,6 +130,7 @@ export class CustomRequestsController {
 
   @Get(':id/attachments/:attachmentId/content')
   @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'View private request photo' })
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
   async getAttachment(
