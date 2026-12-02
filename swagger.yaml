@@ -1275,7 +1275,7 @@ paths:
       summary: Create a product category (ADMIN)
       security:
         - SessionCookie: []
-        - CsrfToken: []
+          CsrfToken: []
       requestBody:
         required: true
         content:
@@ -1332,7 +1332,7 @@ paths:
       summary: Update a category (ADMIN)
       security:
         - SessionCookie: []
-        - CsrfToken: []
+          CsrfToken: []
       parameters:
         - in: path
           name: id
@@ -1373,7 +1373,7 @@ paths:
       summary: Delete a category (ADMIN)
       security:
         - SessionCookie: []
-        - CsrfToken: []
+          CsrfToken: []
       parameters:
         - in: path
           name: id

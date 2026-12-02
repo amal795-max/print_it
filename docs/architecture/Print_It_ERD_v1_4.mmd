@@ -7,6 +7,8 @@ erDiagram
       TEXT password_hash
       VARCHAR_16 role
       BOOLEAN is_verified
+      VARCHAR otp_hash "NULLABLE, SELECT FALSE"
+      TIMESTAMPTZ otp_expires_at "NULLABLE"
       TIMESTAMPTZ created_at
       TIMESTAMPTZ updated_at
     }

@@ -1,0 +1,3612 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Print It API",
+    "description": "RESTful API for a 3D-printing platform for small parts and household replacement components.\nThe served reference covers implemented Auth, Catalog categories, admin user-list, Custom Requests, Quotes,\ncustomer order retrieval, and demo-only mock payment routes.\nThe canonical target contract is maintained in docs/api/openapi.yaml.\n",
+    "version": "1.0.0",
+    "contact": {
+      "name": "Backend Team - Missing Piece"
+    }
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Current server (local or public tunnel)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Auth",
+      "description": "Sign in, account creation, session management, and permissions"
+    },
+    {
+      "name": "Users & Roles",
+      "description": "Profile management for customers and administrators"
+    },
+    {
+      "name": "Catalog",
+      "description": "Product categories and catalog browsing"
+    },
+    {
+      "name": "Custom Requests",
+      "description": "Customer submissions and protected request photos"
+    },
+    {
+      "name": "Admin - Requests",
+      "description": "Custom request review for administrators"
+    },
+    {
+      "name": "Quotes",
+      "description": "Quotes for custom manufacturing"
+    },
+    {
+      "name": "Orders",
+      "description": "Read the verified customer's own orders"
+    },
+    {
+      "name": "Payments",
+      "description": "Demo-only mock payments; no real charge or external provider"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "SessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "sid",
+        "description": "Signed HttpOnly session cookie, created at CSRF bootstrap and rotated on login. SameSite is Strict. Secure is enabled in production. The default name can be changed with SESSION_NAME."
+      },
+      "CsrfToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token",
+        "description": "Paste the token from GET /auth/csrf-token into Authorize and keep the matching browser session cookie. Fetch and authorize a fresh token after login."
+      }
+    },
+    "responses": {
+      "InvalidAuthInput": {
+        "description": "Invalid request body",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Validation failed",
+                "details": {
+                  "fields": [
+                    {
+                      "field": "email",
+                      "code": "INVALID_FORMAT",
+                      "message": "Invalid email address"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "CsrfRejected": {
+        "description": "Missing or invalid session-bound CSRF token",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "CSRF_TOKEN_INVALID",
+                "message": "Missing or invalid CSRF token",
+                "details": {}
+              }
+            }
+          }
+        }
+      },
+      "AuthRateLimited": {
+        "description": "Request rate limit exceeded",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Seconds until retry"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "RATE_LIMIT_EXCEEDED",
+                "message": "Too Many Requests",
+                "details": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "details"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "example": "VALIDATION_ERROR"
+              },
+              "message": {
+                "type": "string",
+                "example": "Validation failed"
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "field",
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "field": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "example": {
+          "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "Validation failed",
+            "details": {
+              "fields": [
+                {
+                  "field": "email",
+                  "code": "INVALID_FORMAT",
+                  "message": "Invalid email"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "UserRole": {
+        "type": "string",
+        "enum": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "example": "CUSTOMER"
+      },
+      "Category": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Home Decor"
+          },
+          "slug": {
+            "type": "string",
+            "example": "home-decor"
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SessionUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "fullName",
+          "email",
+          "phone",
+          "role",
+          "isVerified"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string",
+            "example": "Ahmed Mahmoud"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "ahmed@example.com"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+963912345678"
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          },
+          "isVerified": {
+            "type": "boolean",
+            "example": true
+          }
+        }
+      },
+      "User": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionUser"
+          },
+          {
+            "type": "object",
+            "required": [
+              "createdAt"
+            ],
+            "properties": {
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "AuthResponse": {
+        "type": "object",
+        "required": [
+          "user"
+        ],
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "Measurements": {
+        "type": "object",
+        "description": "Optional dimensions in millimeters; unknown values may be omitted. Measurements are not production-ready until expert review.",
+        "additionalProperties": false,
+        "properties": {
+          "lengthMm": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 2000
+          },
+          "widthMm": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 2000
+          },
+          "heightMm": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 2000
+          },
+          "thicknessMm": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 2000
+          },
+          "holeDiameterMm": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 2000
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      },
+      "RequestAttachment": {
+        "type": "object",
+        "required": [
+          "id",
+          "fileName",
+          "mimeType",
+          "sizeBytes",
+          "contentUrl"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "contentUrl": {
+            "type": "string",
+            "description": "Session-protected API path; browser must send credentials."
+          }
+        }
+      },
+      "CustomRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "customerId",
+          "type",
+          "title",
+          "description",
+          "quantity",
+          "preferredMaterial",
+          "preferredColor",
+          "status",
+          "attachments",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BROKEN_PART",
+              "FROM_IMAGE"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "measurements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Measurements"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              }
+            ]
+          },
+          "preferredMaterial": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 120,
+            "description": "Saved material preference, pending manufacturing review. May contain legacy free text or null if omitted."
+          },
+          "preferredColor": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 120,
+            "description": "Saved color preference, pending manufacturing review. May contain legacy free text or null if omitted."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "UNDER_REVIEW",
+              "NEEDS_INFO",
+              "REJECTED",
+              "QUOTED"
+            ]
+          },
+          "reviewNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "Expert request for missing information."
+          },
+          "rejectionReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestAttachment"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sourceRequestId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Original custom request copied via Reorder. Only allowed if its CUSTOM order is DELIVERED or CANCELLED; owner must match."
+          }
+        },
+        "description": "Custom manufacturing request; no draft. sourceRequestId is optional audit pointer to a previously completed/cancelled custom order, not a reused quote."
+      },
+      "CreateCustomMultipart": {
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "description",
+          "quantity",
+          "photos"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "BROKEN_PART",
+              "FROM_IMAGE"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 180
+          },
+          "description": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 5000
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "measurementsJson": {
+            "type": "string",
+            "description": "Optional JSON string conforming to Measurements schema (multipart text field). All dimensions in mm.",
+            "example": "{\"lengthMm\":45,\"widthMm\":22,\"notes\":\"hole center uncertain\"}"
+          },
+          "preferredMaterial": {
+            "type": "string",
+            "enum": [
+              "PLA",
+              "PETG",
+              "TPU",
+              "OTHER",
+              "NOT_SURE"
+            ],
+            "description": "Optional customer material preference, pending manufacturing review. Values are case-sensitive. For OTHER, details may be added in the description field. Availability depends on manufacturing review.",
+            "example": "PETG"
+          },
+          "preferredColor": {
+            "type": "string",
+            "enum": [
+              "BLACK",
+              "WHITE",
+              "GRAY",
+              "RED",
+              "BLUE",
+              "GREEN",
+              "YELLOW",
+              "SILVER",
+              "MULTICOLOR",
+              "OTHER",
+              "NOT_SURE"
+            ],
+            "description": "Optional customer color preference, pending manufacturing review. Values are case-sensitive. For OTHER or MULTICOLOR, details may be added in the description field. Availability depends on manufacturing review.",
+            "example": "MULTICOLOR"
+          },
+          "photos": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "Upload 1–5 JPEG, PNG, or WebP images. Each may contain up to 10,485,760 bytes and 40 million decoded pixels."
+          }
+        },
+        "description": "Creates a new request in SUBMITTED status.",
+        "additionalProperties": false
+      },
+      "ResubmitCustomMultipart": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 180
+          },
+          "description": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 5000
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "measurementsJson": {
+            "type": "string",
+            "description": "JSON string replacing all saved measurements. Blank or omitted means unchanged."
+          },
+          "photos": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "Optional images to append. JPEG, PNG, or WebP, up to 10,485,760 bytes each."
+          },
+          "removeAttachmentIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Send repeated fields named removeAttachmentIds. Each ID must belong to this request. Use plain field values without brackets or JSON encoding."
+          }
+        }
+      },
+      "AdminStartReviewInput": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "UNDER_REVIEW"
+            ]
+          }
+        }
+      },
+      "AdminNeedsInfoInput": {
+        "type": "object",
+        "required": [
+          "status",
+          "reviewNote"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NEEDS_INFO"
+            ]
+          },
+          "reviewNote": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          }
+        }
+      },
+      "AdminRejectInput": {
+        "type": "object",
+        "required": [
+          "status",
+          "rejectionReason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "REJECTED"
+            ]
+          },
+          "rejectionReason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          }
+        }
+      },
+      "AdminReviewInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AdminStartReviewInput"
+          },
+          {
+            "$ref": "#/components/schemas/AdminNeedsInfoInput"
+          },
+          {
+            "$ref": "#/components/schemas/AdminRejectInput"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "UNDER_REVIEW": "#/components/schemas/AdminStartReviewInput",
+            "NEEDS_INFO": "#/components/schemas/AdminNeedsInfoInput",
+            "REJECTED": "#/components/schemas/AdminRejectInput"
+          }
+        }
+      },
+      "CustomRequestList": {
+        "type": "object",
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomRequest"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": [
+              "page",
+              "limit",
+              "total"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "example": 1
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "example": 20
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of matching custom requests across all pages."
+              }
+            }
+          }
+        }
+      },
+      "Quote": {
+        "type": "object",
+        "required": [
+          "id",
+          "customRequestId",
+          "preparedByAdminId",
+          "quantity",
+          "material",
+          "unitPrice",
+          "total",
+          "currency",
+          "estimatedProductionDays",
+          "status",
+          "expiresAt",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customRequestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "preparedByAdminId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "material": {
+            "type": "string",
+            "example": "PETG"
+          },
+          "currency": {
+            "type": "string",
+            "example": "SYP",
+            "enum": [
+              "SYP"
+            ],
+            "description": "عملة واحدة: الليرة السورية الجديدة (SYP). المبالغ كسلاسل عشرية بوحدة الليرة السورية الجديدة، وليست بوحدة فرعية."
+          },
+          "estimatedProductionDays": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 5,
+            "description": "Time until custom manufacturing is ready; included in quote."
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "ACCEPTED",
+              "DECLINED",
+              "EXPIRED"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Server assigns expiry exactly 7 days after createdAt; acceptance checks timestamp even if status still SENT."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "unitPrice": {
+            "type": "string",
+            "example": "100.00",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          },
+          "total": {
+            "type": "string",
+            "example": "300.00",
+            "description": "Quote total before delivery; unitPrice × quantity only; NO shipping and NO separate design fee.",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          }
+        }
+      },
+      "CreateQuoteInput": {
+        "type": "object",
+        "required": [
+          "quantity",
+          "material",
+          "unitPrice",
+          "estimatedProductionDays"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "material": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "estimatedProductionDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "unitPrice": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+            "example": "100.00"
+          },
+          "estimatedCost": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+            "nullable": true,
+            "example": "170.00",
+            "description": "ADMIN ONLY estimated cost of fulfilling ALL units of the quote."
+          }
+        },
+        "description": "Server requires quantity to equal approved customRequest.quantity. Quote covers design + manufacturing IN unitPrice; no separate design fee or shipping. Currency SYP. Quote amount = quantity × unitPrice. Valid for exactly 7 days."
+      },
+      "AdminQuote": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Quote"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "estimatedCost": {
+                "type": "string",
+                "nullable": true,
+                "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+                "example": "170.00",
+                "description": "ADMIN ONLY. Internal estimate for entire custom request and all units (not per unit)."
+              }
+            }
+          }
+        ],
+        "description": "ADMIN ONLY. Includes optional estimated internal cost for the full quote."
+      },
+      "Address": {
+        "type": "object",
+        "description": "Shipping-address snapshot saved in orders.shipping_address. Coordinates are optional delivery guidance and do not affect the fixed shipping fee.",
+        "required": [
+          "recipientName",
+          "phone",
+          "city",
+          "details"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "recipientName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 150
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 30
+          },
+          "city": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "details": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 500
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "latitude",
+              "longitude"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "latitude"
+                  ]
+                },
+                {
+                  "required": [
+                    "longitude"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "AcceptQuoteInput": {
+        "type": "object",
+        "required": [
+          "status",
+          "shippingAddress",
+          "expectedShippingFee"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACCEPTED"
+            ]
+          },
+          "shippingAddress": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "expectedShippingFee": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+            "description": "Fee confirmed by the customer from the preview. A mismatch prevents new acceptance. The server sets the actual fee."
+          }
+        }
+      },
+      "DeclineQuoteInput": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "DECLINED"
+            ]
+          }
+        }
+      },
+      "QuoteDecisionInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AcceptQuoteInput"
+          },
+          {
+            "$ref": "#/components/schemas/DeclineQuoteInput"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "ACCEPTED": "#/components/schemas/AcceptQuoteInput",
+            "DECLINED": "#/components/schemas/DeclineQuoteInput"
+          }
+        }
+      },
+      "OrderItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "orderId",
+          "sourceType",
+          "title",
+          "quantity",
+          "unitPrice",
+          "lineTotal",
+          "reviewed",
+          "fulfillmentMode"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "CATALOG",
+              "CUSTOM"
+            ]
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string",
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "unitPrice": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          },
+          "lineTotal": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          },
+          "reviewed": {
+            "type": "boolean"
+          },
+          "fulfillmentMode": {
+            "type": "string",
+            "enum": [
+              "IN_STOCK",
+              "MADE_TO_ORDER"
+            ]
+          },
+          "estimatedProductionDays": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "required": [
+          "id",
+          "customerId",
+          "source",
+          "status",
+          "items",
+          "shippingAddress",
+          "subtotal",
+          "shippingFee",
+          "total",
+          "currency",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "CATALOG",
+              "CUSTOM"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_PAYMENT",
+              "CONFIRMED",
+              "IN_PROGRESS",
+              "READY_FOR_DELIVERY",
+              "SHIPPED",
+              "DELIVERED",
+              "CANCELLED"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            }
+          },
+          "shippingAddress": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "subtotal": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          },
+          "shippingFee": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          },
+          "total": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SYP"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "required": [
+          "page",
+          "limit",
+          "total"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "OrderList": {
+        "type": "object",
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        }
+      },
+      "PaymentAttempt": {
+        "type": "object",
+        "required": [
+          "id",
+          "orderId",
+          "status",
+          "amount",
+          "currency",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUCCEEDED",
+              "FAILED"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+            "description": "Snapshot equal to order.total. No real money is charged."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SYP"
+            ]
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "SIMULATED_FAILURE for a requested demo failure."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MockPaymentInput": {
+        "type": "object",
+        "required": [
+          "testScenario"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "testScenario": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "FAILURE"
+            ],
+            "description": "Demo-only outcome control. No banking or payment-provider call is made."
+          }
+        }
+      },
+      "PaymentAttemptResult": {
+        "type": "object",
+        "required": [
+          "attempt",
+          "order"
+        ],
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/PaymentAttempt"
+          },
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          }
+        }
+      },
+      "PaymentAttemptList": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAttempt"
+            }
+          }
+        }
+      },
+      "QuoteDecisionResponse": {
+        "type": "object",
+        "required": [
+          "quote",
+          "order"
+        ],
+        "properties": {
+          "quote": {
+            "$ref": "#/components/schemas/Quote"
+          },
+          "order": {
+            "description": "Order created/reused for ACCEPTED, null for DECLINED.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Order"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "QuoteShippingPreview": {
+        "type": "object",
+        "required": [
+          "subtotal",
+          "shippingFee",
+          "total",
+          "currency"
+        ],
+        "properties": {
+          "subtotal": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          },
+          "shippingFee": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$"
+          },
+          "total": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+            "description": "Subtotal plus the current fixed shipping fee."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SYP"
+            ],
+            "description": "New Syrian pound."
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/auth/csrf-token": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get the session-bound CSRF token",
+        "description": "Send credentials to establish or reuse a session. Fetch a fresh token after login.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Session-bound token",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Issued when a session is created; expiry can be refreshed for an existing session.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "csrfToken"
+                  ],
+                  "properties": {
+                    "csrfToken": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create a customer account",
+        "description": "Creates an unverified customer and sends a verification code by email.",
+        "security": [
+          {
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "fullName": "Demo Customer",
+                "email": "demo.customer@example.com",
+                "phone": "+963912345678",
+                "password": "LocalDemoPass123!"
+              },
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fullName",
+                  "email",
+                  "phone",
+                  "password"
+                ],
+                "properties": {
+                  "fullName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 150
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255
+                  },
+                  "phone": {
+                    "type": "string",
+                    "minLength": 7,
+                    "maxLength": 20
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "description": "Maximum 72 UTF-8 bytes due to bcrypt.",
+                    "pattern": "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Customer created and verification code sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidAuthInput"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfRejected"
+          },
+          "409": {
+            "description": "Email or phone is already in use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "503": {
+            "description": "The verification email could not be sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/verify-otp": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Verify the registered email address using an OTP code",
+        "security": [
+          {
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "email": "demo.customer@example.com",
+                "otp": "482910"
+              },
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email",
+                  "otp"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255
+                  },
+                  "otp": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$",
+                    "example": "482910"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account activated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "Email verified successfully"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, invalid code, or expired code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfRejected"
+          },
+          "409": {
+            "description": "EMAIL_ALREADY_VERIFIED when the account is already verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/auth/resend-otp": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Request another email verification code",
+        "description": "Valid requests receive the same acknowledgment. Delivery is attempted in the background for eligible accounts outside the 60-second cooldown.",
+        "security": [
+          {
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "email": "demo.customer@example.com"
+              },
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Generic acknowledgment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "If the account is eligible, a verification code will be sent."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidAuthInput"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfRejected"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign in and rotate the session",
+        "description": "Fetch a new CSRF token after login for subsequent write requests.",
+        "security": [
+          {
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "email": "demo.customer@example.com",
+                "password": "LocalDemoPass123!"
+              },
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 8,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login successful and session cookie rotated",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Signed HttpOnly session cookie",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidAuthInput"
+          },
+          "401": {
+            "description": "Invalid login credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF_TOKEN_INVALID or EMAIL_NOT_VERIFIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "End the current session",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Session ended and cookie cleared. No response body.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Clears the session cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF_TOKEN_INVALID or email not verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Retrieve the current user and permissions",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Email is not verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/admin/users": {
+      "get": {
+        "tags": [
+          "Users & Roles"
+        ],
+        "summary": "List users as an administrator",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "A verified administrator session is required"
+          }
+        }
+      }
+    },
+    "/categories": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "List product categories",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "activeOnly",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "When true, returns only active categories"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Category list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Create a product category (ADMIN)",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "slug"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "example": "Home Decor"
+                  },
+                  "slug": {
+                    "type": "string",
+                    "example": "home-decor"
+                  },
+                  "isActive": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Category created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role or CSRF required"
+          },
+          "409": {
+            "description": "Category slug is already in use"
+          }
+        }
+      }
+    },
+    "/categories/{id}": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Get a category by id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Category not found"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Update a category (ADMIN)",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "isActive": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Category updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role or CSRF required"
+          },
+          "404": {
+            "description": "Category not found"
+          },
+          "409": {
+            "description": "Category slug is already in use"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Delete a category (ADMIN)",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Category deleted"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role or CSRF required"
+          },
+          "404": {
+            "description": "Category not found"
+          }
+        }
+      }
+    },
+    "/custom-requests": {
+      "post": {
+        "tags": [
+          "Custom Requests"
+        ],
+        "summary": "Create and submit custom request with photos",
+        "operationId": "createCustomRequest",
+        "description": "Requires a verified customer session. Use the token from GET /auth/csrf-token with the matching session cookie. Submit measurementsJson as a JSON string.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomMultipart"
+              },
+              "encoding": {
+                "photos": {
+                  "style": "form",
+                  "explode": true
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields, malformed form data, or a photo count outside 1–5.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified customer session and a valid session-bound CSRF token are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A photo exceeds 10,485,760 bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected multipart/form-data with readable JPEG, PNG, or WebP images matching their declared types and within the decoder safety limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Custom Requests"
+        ],
+        "summary": "List my custom requests",
+        "operationId": "listMyCustomRequests",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomRequestList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified session with an authorized role is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        },
+        "description": "Returns requests owned by the verified customer, ordered by creation time descending and then by ID descending.",
+        "parameters": [
+          {
+            "required": false,
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "required": false,
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ]
+      }
+    },
+    "/custom-requests/{id}": {
+      "get": {
+        "tags": [
+          "Custom Requests"
+        ],
+        "summary": "Get own custom request",
+        "operationId": "getMyCustomRequest",
+        "description": "Requires a verified customer session. Returns 404 for requests owned by another customer.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified session with an authorized role is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Custom Requests"
+        ],
+        "summary": "Complete missing information and resubmit",
+        "operationId": "resubmitCustomRequest",
+        "description": "Requires a verified customer session that owns a request in NEEDS_INFO. Updates supplied fields and photos atomically and returns the request to SUBMITTED. The request must retain 1–5 images after additions and removals. Saved material and color preferences are preserved.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ResubmitCustomMultipart"
+              },
+              "encoding": {
+                "photos": {
+                  "style": "form",
+                  "explode": true
+                },
+                "removeAttachmentIds": {
+                  "style": "form",
+                  "explode": true
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields, attachment IDs, or final photo count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified customer session and a valid session-bound CSRF token are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No request with this ID belongs to the customer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer in NEEDS_INFO.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A photo exceeds 10,485,760 bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected multipart/form-data with readable JPEG, PNG, or WebP images.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/custom-requests/{id}/attachments/{attachmentId}/content": {
+      "get": {
+        "tags": [
+          "Custom Requests"
+        ],
+        "summary": "View private request photo",
+        "operationId": "getCustomAttachmentContent",
+        "description": "Requires a verified owner or administrator session. The response is private and must not be cached.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image bytes; owner or ADMIN only",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "example": "nosniff"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified session with an authorized role is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No accessible attachment under this request ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/admin/custom-requests": {
+      "get": {
+        "tags": [
+          "Admin - Requests"
+        ],
+        "summary": "List custom requests for review",
+        "operationId": "adminListRequests",
+        "description": "Requires a verified ADMIN session. Orders requests by creation time descending, then by ID descending.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SUBMITTED",
+                "UNDER_REVIEW",
+                "NEEDS_INFO",
+                "REJECTED",
+                "QUOTED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomRequestList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pagination or filter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified ADMIN session is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/admin/custom-requests/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Admin - Requests"
+        ],
+        "summary": "Get request details, images and review state",
+        "operationId": "adminGetCustomRequest",
+        "description": "Requires a verified ADMIN session. Use each attachment's protected contentUrl to view the image.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified ADMIN session is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Custom request not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Admin - Requests"
+        ],
+        "summary": "Start review, request more information, or reject",
+        "operationId": "adminReviewCustomRequest",
+        "description": "Requires a verified ADMIN session. Start review from SUBMITTED by setting UNDER_REVIEW. From UNDER_REVIEW, set NEEDS_INFO with a reviewNote or REJECTED with a rejectionReason. The quote workflow is required to reach QUOTED.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields or target status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified ADMIN session and a valid session-bound CSRF token are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Custom request not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The target status cannot be set from the current status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/admin/custom-requests/{id}/quotes": {
+      "post": {
+        "tags": [
+          "Admin - Requests"
+        ],
+        "summary": "Create and send a quote",
+        "operationId": "adminCreateQuote",
+        "description": "Requires a verified ADMIN session and a valid session-bound CSRF token. Issues one SENT quote for an UNDER_REVIEW custom request and atomically sets the request to QUOTED. Quantity must match the request. The admin supplies the proposed material and unit price, which includes design and manufacturing. The total is unitPrice × quantity in SYP before delivery. The quote expires seven days after creation.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuoteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminQuote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields, mismatched quantity, or total outside the supported SYP range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified ADMIN session and a valid session-bound CSRF token are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Custom request not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is ineligible for a quote or already has one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/quotes/{id}": {
+      "get": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Read my offer/quotation",
+        "operationId": "getQuote",
+        "description": "The customer who owns the custom request can read the quote. A SENT quote is returned as EXPIRED once it reaches expiresAt.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session must belong to a verified account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Quote not found or inaccessible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Accept or decline a quote",
+        "operationId": "decideQuote",
+        "description": "A verified customer may accept or decline their own SENT, unexpired quote. ACCEPTED requires shippingAddress and expectedShippingFee (the shippingFee from the preview). It creates one PENDING_PAYMENT custom order with the current fixed shipping fee. Repeated ACCEPTED returns the original order at its stored price. DECLINED creates no order.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteDecisionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Quote decision and its custom order, or null order for a decline.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteDecisionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid decision or shipping-address fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified CUSTOMER session and valid session-bound CSRF token are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Quote not found or inaccessible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Quote decision conflict or SHIPPING_PRICE_CHANGED. Refresh the preview and reconfirm if the fee changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "description": "Shipping pricing could not be calculated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quotes/{id}/shipping-preview": {
+      "get": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Preview shipping and the order total",
+        "operationId": "previewQuoteShipping",
+        "description": "Shows the current fixed shipping fee and prospective order total for the verified customer's own SENT, unexpired quote. The preview creates no order and does not change the quote.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current order pricing in new Syrian pounds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteShippingPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified CUSTOMER session is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Quote not found or inaccessible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The quote is expired or has already been decided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "description": "Shipping pricing could not be calculated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "List my orders",
+        "operationId": "listMyOrders",
+        "description": "Returns only orders owned by the verified CUSTOMER, newest first, with item and immutable price/address snapshots.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The customer's paginated orders.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pagination or an undocumented query field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified CUSTOMER session is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Get my order",
+        "operationId": "getMyOrder",
+        "description": "Returns an order only when it belongs to the verified CUSTOMER. Missing and foreign-owned identifiers both return 404.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order, items, review flags, and immutable snapshots.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified CUSTOMER session is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found or inaccessible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{id}/payment-attempts": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "List my mock payment attempts",
+        "operationId": "listPaymentAttempts",
+        "description": "Lists demo attempts only for an order owned by the verified CUSTOMER. Idempotency keys are never returned.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mock payment attempts, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAttemptList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified CUSTOMER session is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found or inaccessible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Run an immediate mock payment",
+        "operationId": "createPaymentAttempt",
+        "description": "DEMO ONLY. No money or external network call occurs. The server derives amount and SYP currency from the locked order. SUCCESS atomically records one successful attempt and moves PENDING_PAYMENT to CONFIRMED; FAILURE records SIMULATED_FAILURE and leaves the order PENDING_PAYMENT. The operation is available only when explicit mock mode is enabled in a development or test environment.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Reuse the same 8–128 character key only with the same testScenario for a logical attempt.",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MockPaymentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay of the same demo attempt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAttemptResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New demo attempt created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAttemptResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid Idempotency-Key or mock scenario.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified CUSTOMER session and valid session-bound CSRF token are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order inaccessible, or mock payments are disabled in this environment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Order state, idempotency, concurrency, or inventory conflict. OUT_OF_STOCK creates no attempt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
