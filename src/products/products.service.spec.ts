@@ -28,9 +28,10 @@ describe('ProductsService', () => {
     toAdminImage: ReturnType<typeof vi.fn>;
   };
 
-  const savedProduct = {
+  const savedProduct: Product = {
     id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
     categoryId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    category: null,
     title: 'Replacement washer handle',
     description: 'Durable 3D-printed replacement handle',
     isActive: false,
@@ -38,7 +39,7 @@ describe('ProductsService', () => {
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     variants: [],
     images: [],
-  } as Product;
+  };
 
   const savedVariant = {
     id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',

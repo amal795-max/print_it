@@ -19,8 +19,9 @@ describe('LocalProductImageStorage', () => {
 
   it('creates multer diskStorage options', () => {
     const options = storage.createMulterOptions();
+    const { limits } = options;
     expect(options.storage).toBeDefined();
-    expect(options.limits?.files).toBe(1);
+    expect(typeof limits === 'function' ? undefined : limits?.files).toBe(1);
   });
 
   it('removes stored image files by key', async () => {
