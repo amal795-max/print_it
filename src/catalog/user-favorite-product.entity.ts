@@ -8,7 +8,7 @@ import {
   type Relation,
 } from 'typeorm';
 import { User } from '../users/user.entity.js';
-import { Product } from './product.entity.js';
+import { Product } from '../products/entities/product.entity.js';
 
 @Entity('user_favorite_products')
 @Index('user_favorite_products_product_idx', ['productId'])

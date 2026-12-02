@@ -10,7 +10,7 @@ import {
   PrimaryColumn,
   type Relation,
 } from 'typeorm';
-import { Product } from './product.entity.js';
+import { Product } from '../products/entities/product.entity.js';
 
 @Entity('product_images')
 @Index('product_images_product_sort_idx', ['productId', 'sortOrder'])

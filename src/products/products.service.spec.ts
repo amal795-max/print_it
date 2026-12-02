@@ -1,0 +1,230 @@
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProductVariant } from '../product-variants/product-variant.entity.js';
+import type { ProductImagesService } from '../product-images/product-images.service.js';
+import type { ProductVariantsService } from '../product-variants/product-variants.service.js';
+import type { Product } from './entities/product.entity.js';
+import { ProductsService } from './products.service.js';
+
+describe('ProductsService', () => {
+  let service: ProductsService;
+  let productRepository: {
+    create: ReturnType<typeof vi.fn>;
+    save: ReturnType<typeof vi.fn>;
+    findOne: ReturnType<typeof vi.fn>;
+    find: ReturnType<typeof vi.fn>;
+  };
+  let categoryRepository: {
+    findOne: ReturnType<typeof vi.fn>;
+  };
+  let productVariantsService: {
+    toAdminVariant: ReturnType<typeof vi.fn>;
+  };
+  let productImagesService: {
+    toAdminImage: ReturnType<typeof vi.fn>;
+  };
+
+  const savedProduct = {
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    categoryId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    title: 'Replacement washer handle',
+    description: 'Durable 3D-printed replacement handle',
+    isActive: false,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    variants: [],
+    images: [],
+  } as Product;
+
+  const savedVariant = {
+    id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+    productId: savedProduct.id,
+    sku: 'KNOB-PETG-BLK',
+    material: 'PETG',
+    color: 'Black',
+    price: '150.00',
+    unitCost: '80.00',
+    currency: 'SYP',
+    fulfillmentMode: 'IN_STOCK',
+    stockQuantity: 5,
+    estimatedProductionDays: null,
+    isActive: true,
+  } as ProductVariant;
+
+  beforeEach(() => {
+    productRepository = {
+      create: vi.fn((value) => value),
+      save: vi.fn().mockResolvedValue(savedProduct),
+      findOne: vi.fn(),
+      find: vi.fn(),
+    };
+    categoryRepository = {
+      findOne: vi.fn().mockResolvedValue({
+        id: savedProduct.categoryId,
+        isActive: true,
+      }),
+    };
+    productVariantsService = {
+      toAdminVariant: vi.fn((variant, productIsActive) => ({
+        id: variant.id,
+        productId: variant.productId,
+        sku: variant.sku,
+        material: variant.material,
+        color: variant.color,
+        price: variant.price,
+        unitCost: variant.unitCost,
+        currency: variant.currency,
+        fulfillmentMode: variant.fulfillmentMode,
+        stockQuantity: variant.stockQuantity,
+        estimatedProductionDays: variant.estimatedProductionDays,
+        isActive: variant.isActive,
+        isAvailable:
+          variant.isActive &&
+          productIsActive &&
+          (variant.fulfillmentMode === 'MADE_TO_ORDER' ||
+            variant.stockQuantity > 0),
+      })),
+    };
+    productImagesService = {
+      toAdminImage: vi.fn((image) => ({
+        id: image.id,
+        url: `/media/${String(image.storageKey).replace(/^\//, '')}`,
+        altText: image.altText,
+        sortOrder: image.sortOrder,
+      })),
+    };
+    service = new ProductsService(
+      productRepository as never,
+      categoryRepository as never,
+      productVariantsService as unknown as ProductVariantsService,
+      productImagesService as unknown as ProductImagesService,
+    );
+  });
+
+  it('creates an unpublished product', async () => {
+    productRepository.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(savedProduct);
+
+    const result = await service.create({
+      categoryId: savedProduct.categoryId!,
+      title: 'Replacement washer handle',
+      description: 'Durable 3D-printed replacement handle',
+    });
+
+    expect(categoryRepository.findOne).toHaveBeenCalledWith({
+      where: { id: savedProduct.categoryId },
+    });
+    expect(result).toMatchObject({
+      id: savedProduct.id,
+      images: [],
+      variants: [],
+      startingPrice: null,
+    });
+  });
+
+  it('rejects unknown categoryId', async () => {
+    productRepository.findOne.mockResolvedValue(null);
+    categoryRepository.findOne.mockResolvedValue(null);
+
+    await expect(
+      service.create({
+        categoryId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        title: 'Replacement washer handle',
+        description: 'Durable 3D-printed replacement handle',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('rejects inactive categoryId', async () => {
+    productRepository.findOne.mockResolvedValue(null);
+    categoryRepository.findOne.mockResolvedValue({
+      id: savedProduct.categoryId,
+      isActive: false,
+    });
+
+    await expect(
+      service.create({
+        categoryId: savedProduct.categoryId!,
+        title: 'Replacement washer handle',
+        description: 'Durable 3D-printed replacement handle',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects duplicate product title', async () => {
+    productRepository.findOne.mockResolvedValue(savedProduct);
+
+    await expect(
+      service.create({
+        title: 'Replacement washer handle',
+        description: 'Durable 3D-printed replacement handle',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('clears categoryId on update when null is sent', async () => {
+    productRepository.findOne
+      .mockResolvedValueOnce(savedProduct)
+      .mockResolvedValueOnce({
+        ...savedProduct,
+        categoryId: null,
+        variants: [],
+        images: [],
+      });
+
+    const result = await service.updateProduct(savedProduct.id, {
+      categoryId: null,
+    });
+
+    expect(productRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: null }),
+    );
+    expect(result.categoryId).toBeNull();
+  });
+
+  it('rejects publishing without an image and active variant', async () => {
+    productRepository.findOne
+      .mockResolvedValueOnce(savedProduct)
+      .mockResolvedValueOnce({
+        ...savedProduct,
+        variants: [],
+        images: [],
+      });
+
+    await expect(
+      service.updateProduct(savedProduct.id, { isActive: true }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('includes variants and images in product details', async () => {
+    productRepository.findOne.mockResolvedValue({
+      ...savedProduct,
+      isActive: true,
+      variants: [savedVariant],
+      images: [
+        {
+          id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+          storageKey: 'catalog/handle.webp',
+          altText: 'Handle',
+          sortOrder: 0,
+        },
+      ],
+    });
+
+    const result = await service.findOne(savedProduct.id);
+
+    expect(productVariantsService.toAdminVariant).toHaveBeenCalled();
+    expect(productImagesService.toAdminImage).toHaveBeenCalled();
+    expect(result.variants).toHaveLength(1);
+    expect(result.images[0]).toMatchObject({
+      url: '/media/catalog/handle.webp',
+      altText: 'Handle',
+    });
+    expect(result.startingPrice).toBe('150.00');
+  });
+});

@@ -18,6 +18,13 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import {
+  ApiCookieAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
@@ -98,6 +105,7 @@ export class CustomRequestsController {
   }
 
   @Get()
+  @ApiOperation({ summary: 'List my custom requests' })
   @Header('Cache-Control', 'private, no-store')
   list(
     @CurrentUser('id') customerId: string,
@@ -107,6 +115,7 @@ export class CustomRequestsController {
   }
 
   @Get(':id')
+  @ApiOperation({ summary: 'Get own custom request' })
   @Header('Cache-Control', 'private, no-store')
   get(
     @CurrentUser('id') customerId: string,
@@ -131,6 +140,7 @@ export class CustomRequestsController {
 
   @Get(':id/attachments/:attachmentId/content')
   @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'View private request photo' })
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
   async getAttachment(

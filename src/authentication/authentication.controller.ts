@@ -10,6 +10,12 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import {
+  ApiCookieAuth,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { randomBytes } from 'node:crypto';
@@ -22,11 +28,13 @@ import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { AuthGuard } from './guards/auth.guard.js';
 
+@ApiTags('Auth')
 @Controller('auth')
 export class AuthenticationController {
   constructor(private readonly authenticationService: AuthenticationService) {}
 
   @Get('csrf-token')
+  @ApiOperation({ summary: 'Bootstrap a CSRF token for the current session' })
   @Header('Cache-Control', 'no-store')
   async csrfToken(@Req() request: Request): Promise<{ csrfToken: string }> {
     if (!request.session.csrfToken) {
@@ -41,6 +49,8 @@ export class AuthenticationController {
   }
 
   @Post('register')
+  @ApiSecurity('CsrfToken')
+  @ApiOperation({ summary: 'Register a new customer account' })
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.CREATED)
   register(@Body() dto: RegisterDto) {
@@ -48,6 +58,8 @@ export class AuthenticationController {
   }
 
   @Post('verify-otp')
+  @ApiSecurity('CsrfToken')
+  @ApiOperation({ summary: 'Verify email using one-time OTP' })
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   verifyOtp(@Body() dto: VerifyOtpDto) {
@@ -55,6 +67,8 @@ export class AuthenticationController {
   }
 
   @Post('resend-otp')
+  @ApiSecurity('CsrfToken')
+  @ApiOperation({ summary: 'Resend email activation OTP' })
   @Throttle({ default: { limit: 3, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   resendOtp(@Body() dto: ResendOtpDto) {
@@ -62,6 +76,8 @@ export class AuthenticationController {
   }
 
   @Post('login')
+  @ApiSecurity('CsrfToken')
+  @ApiOperation({ summary: 'Authenticate and create a session cookie' })
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   login(@Body() dto: LoginDto, @Req() request: Request) {
@@ -69,6 +85,9 @@ export class AuthenticationController {
   }
 
   @Post('logout')
+  @ApiCookieAuth('SessionCookie')
+  @ApiSecurity('CsrfToken')
+  @ApiOperation({ summary: 'End the current session' })
   @UseGuards(AuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
@@ -87,6 +106,8 @@ export class AuthenticationController {
   }
 
   @Get('me')
+  @ApiCookieAuth('SessionCookie')
+  @ApiOperation({ summary: 'Retrieve the current user and permissions' })
   @UseGuards(AuthGuard)
   me(@CurrentUser() user: SessionUser) {
     return this.authenticationService.me(user);

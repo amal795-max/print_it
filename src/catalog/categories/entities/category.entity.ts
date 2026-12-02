@@ -8,7 +8,7 @@ import {
   Unique,
   type Relation,
 } from 'typeorm';
-import { Product } from '../../product.entity.js';
+import { Product } from '../../../products/entities/product.entity.js';
 
 @Entity('categories')
 @Unique('categories_slug_key', ['slug'])

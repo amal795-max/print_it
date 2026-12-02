@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import {
   IsString,
   IsStrongPassword,
@@ -26,6 +27,7 @@ function BcryptPasswordLength(): PropertyDecorator {
 }
 
 export class RegisterDto {
+  @ApiProperty({ minLength: 2, maxLength: 150, example: 'Demo Customer' })
   @IsString()
   @MinLength(2, { message: 'Full name must be at least 2 characters' })
   @MaxLength(150)
@@ -34,11 +36,17 @@ export class RegisterDto {
   @AuthEmail()
   email!: string;
 
+  @ApiProperty({ minLength: 7, maxLength: 20, example: '+963912345678' })
   @IsString()
   @MinLength(7)
   @MaxLength(20)
   phone!: string;
 
+  @ApiProperty({
+    minLength: 8,
+    maxLength: 128,
+    example: 'LocalDemoPass123!',
+  })
   @IsString()
   @MaxLength(128)
   @BcryptPasswordLength()

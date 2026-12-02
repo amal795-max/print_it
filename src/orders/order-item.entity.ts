@@ -14,7 +14,7 @@ import {
 import {
   ProductVariant,
   type FulfillmentMode,
-} from '../catalog/product-variant.entity.js';
+} from '../product-variants/product-variant.entity.js';
 import { Quote } from '../quotes/quote.entity.js';
 import type { OrderItemReview } from './order-item-review.entity.js';
 import { Order } from './order.entity.js';

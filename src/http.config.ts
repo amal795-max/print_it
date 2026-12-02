@@ -15,6 +15,8 @@ const validationCodes: Record<string, string> = {
   whitelistValidation: 'UNEXPECTED_FIELD',
   isString: 'INVALID_TYPE',
   isEmail: 'INVALID_FORMAT',
+  isUuid: 'INVALID_FORMAT',
+  isUUID: 'INVALID_FORMAT',
   matches: 'INVALID_FORMAT',
   minLength: 'MIN_LENGTH',
   maxLength: 'MAX_LENGTH',
@@ -67,6 +69,14 @@ export async function configureHttp(
 
   const swaggerFile = new URL('../swagger.yaml', import.meta.url);
   const document = parse(await readFile(swaggerFile, 'utf8')) as OpenAPIObject;
+  const adminCatalogPaths = new Set([
+    '/admin/products',
+    '/admin/products/{id}',
+    '/admin/products/{id}/variants',
+    '/admin/variants/{id}',
+    '/admin/products/{id}/images',
+    '/admin/products/{id}/images/{imageId}',
+  ]);
   const customManufacturingPaths = new Set([
     '/custom-requests',
     '/custom-requests/{id}',
@@ -86,6 +96,7 @@ export async function configureHttp(
         path.startsWith('/auth/') ||
         path.startsWith('/categories') ||
         path === '/admin/users' ||
+        adminCatalogPaths.has(path) ||
         customManufacturingPaths.has(path),
     ),
   );

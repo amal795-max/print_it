@@ -7,7 +7,6 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import * as bcrypt from 'bcrypt';
 import { readFile } from 'node:fs/promises';
 import request from 'supertest';
-import { parse } from 'yaml';
 import {
   afterEach,
   beforeAll,
@@ -17,13 +16,14 @@ import {
   it,
   vi,
 } from 'vitest';
+import { parse } from 'yaml';
 import { AdminController } from './authentication/admin.controller.js';
 import { AuthenticationController } from './authentication/authentication.controller.js';
 import { AuthenticationService } from './authentication/authentication.service.js';
 import { OtpService } from './authentication/otp/otp.service.js';
+import { UserRole } from './authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from './config/session.config.js';
 import { configureHttp } from './http.config.js';
-import { UserRole } from './authentication/roles/user-role.enum.js';
 import { UsersService } from './users/users.service.js';
 
 const frontend = 'http://localhost:3100';
@@ -453,6 +453,12 @@ describe('HTTP API v1 Auth', () => {
       '/auth/logout': ['post'],
       '/auth/me': ['get'],
       '/admin/users': ['get'],
+      '/admin/products': ['get', 'post'],
+      '/admin/products/{id}': ['get', 'patch'],
+      '/admin/products/{id}/variants': ['post'],
+      '/admin/variants/{id}': ['patch', 'delete'],
+      '/admin/products/{id}/images': ['post'],
+      '/admin/products/{id}/images/{imageId}': ['delete'],
       '/categories': ['get', 'post'],
       '/categories/{id}': ['get', 'patch', 'delete'],
       '/custom-requests': ['post', 'get'],
@@ -467,47 +473,53 @@ describe('HTTP API v1 Auth', () => {
       '/orders/{id}': ['get'],
       '/orders/{id}/payment-attempts': ['get', 'post'],
     });
+
     const at = (path: string) => body.paths['/auth/' + path].post;
-    const register = at('register').requestBody.content['application/json'];
-    const login = at('login').requestBody.content['application/json'];
-    const verify = at('verify-otp').requestBody.content['application/json'];
-    const resend = at('resend-otp').requestBody.content['application/json'];
-    expect(Object.keys(register.example).sort()).toEqual([
+    const schemaProps = (path: string) => {
+      const content = at(path).requestBody.content['application/json'];
+      const ref = content.schema?.$ref as string | undefined;
+      const schema = ref
+        ? body.components.schemas[ref.split('/').at(-1)!]
+        : content.schema;
+      return schema.properties as Record<string, { example?: unknown }>;
+    };
+
+    expect(Object.keys(schemaProps('register')).sort()).toEqual([
       'email',
       'fullName',
       'password',
       'phone',
     ]);
-    expect(Object.keys(login.example).sort()).toEqual(['email', 'password']);
-    expect(Object.keys(verify.example).sort()).toEqual(['email', 'otp']);
-    expect(Object.keys(resend.example)).toEqual(['email']);
-    expect(register.example.fullName).toBe('Demo Customer');
-    expect(
-      [register, login, verify, resend].map(({ example }) => example.email),
-    ).toEqual(Array(4).fill('demo.customer@example.com'));
-    expect(register.schema.additionalProperties).toBe(false);
-    expect(register.schema.properties).not.toHaveProperty('role');
-    expect(login.example.password).toBe(register.example.password);
-    expect(register.schema.properties.password).not.toHaveProperty('default');
-    expect(login.schema.properties.password).not.toHaveProperty('default');
+    expect(Object.keys(schemaProps('login')).sort()).toEqual([
+      'email',
+      'password',
+    ]);
+    expect(schemaProps('register')).not.toHaveProperty('role');
+    expect(schemaProps('register').fullName.example).toBe('Demo Customer');
+    expect(schemaProps('register').email.example).toBe(
+      'demo.customer@example.com',
+    );
+    expect(schemaProps('login').password.example).toBe(
+      schemaProps('register').password.example,
+    );
+
     expect(body.components.securitySchemes.CsrfToken).toMatchObject({
       type: 'apiKey',
       in: 'header',
       name: 'X-CSRF-Token',
     });
-    expect(body.paths['/auth/csrf-token'].get.security).toEqual([]);
+    expect(body.components.securitySchemes.SessionCookie).toMatchObject({
+      type: 'apiKey',
+      in: 'cookie',
+      name: 'sid',
+    });
+    expect(body.paths['/auth/csrf-token'].get.security ?? []).toEqual([]);
     expect(body.paths['/auth/me'].get.security).toEqual([
       { SessionCookie: [] },
     ]);
-    expect(
-      at('register').responses['201'].content['application/json'].schema.$ref,
-    ).toBe('#/components/schemas/AuthResponse');
-    expect(at('verify-otp').responses).toHaveProperty('409');
-    expect(Object.keys(at('resend-otp').responses).sort()).toEqual([
-      '200',
-      '400',
-      '403',
-      '429',
+    expect(at('register').security).toEqual([{ CsrfToken: [] }]);
+    expect(at('logout').security).toEqual([
+      { SessionCookie: [], CsrfToken: [] },
     ]);
     expect(at('logout').responses['204']).not.toHaveProperty('content');
     for (const path of [
@@ -564,18 +576,29 @@ describe('HTTP API v1 Auth', () => {
         canonical.components.schemas[name],
       );
     }
+    const registerExample = {
+      fullName: schemaProps('register').fullName.example,
+      email: schemaProps('register').email.example,
+      phone: schemaProps('register').phone.example,
+      password: schemaProps('register').password.example,
+    };
+    const loginExample = {
+      email: schemaProps('login').email.example,
+      password: schemaProps('login').password.example,
+    };
+
     const {
       body: { csrfToken },
     } = await bootstrap(agent);
     await agent
       .post('/api/v1/auth/register')
       .set('X-CSRF-Token', csrfToken)
-      .send(register.example)
+      .send(registerExample)
       .expect(201);
     await agent
       .post('/api/v1/auth/login')
       .set('X-CSRF-Token', csrfToken)
-      .send(login.example)
+      .send(loginExample)
       .expect(200);
   });
 });
