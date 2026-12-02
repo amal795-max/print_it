@@ -16,7 +16,7 @@ info:
   contact:
     name: Print It Backend Team
 servers:
-- url: /api/v1
+- url: https://mcycp-185-92-29-79.run.pinggy-free.link/api/v1
   description: NestJS API, URI versioning
 tags:
 - name: Auth

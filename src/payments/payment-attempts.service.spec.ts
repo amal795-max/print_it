@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
-import { ProductVariant } from '../catalog/product-variant.entity.js';
+import { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { OrderItem } from '../orders/order-item.entity.js';
 import { Order } from '../orders/order.entity.js';
 import { PaymentAttempt } from './payment-attempt.entity.js';

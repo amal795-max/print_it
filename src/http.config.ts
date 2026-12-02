@@ -4,12 +4,10 @@ import {
   VersioningType,
   type INestApplication,
 } from '@nestjs/common';
-import {
-  DocumentBuilder,
-  SwaggerModule,
-  type OpenAPIObject,
-} from '@nestjs/swagger';
+import { SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import type { ValidationError } from 'class-validator';
+import { readFile } from 'node:fs/promises';
+import { parse } from 'yaml';
 import { CsrfGuard } from './authentication/guards/csrf.guard.js';
 import { GlobalExceptionFilter } from './common/global.exception.filter.js';
 
@@ -42,16 +40,6 @@ function validationFields(
   });
 }
 
-/** Keep OpenAPI paths relative to the `/api/v1` server entry. */
-function normalizeSwaggerPaths(document: OpenAPIObject): void {
-  document.paths = Object.fromEntries(
-    Object.entries(document.paths).map(([path, value]) => [
-      path.replace(/^\/api\/v1/, '').replace(/^\/v1/, '') || '/',
-      value,
-    ]),
-  );
-}
-
 export async function configureHttp(
   app: INestApplication,
   frontendUrl = 'http://localhost:3001',
@@ -81,6 +69,14 @@ export async function configureHttp(
 
   const swaggerFile = new URL('../swagger.yaml', import.meta.url);
   const document = parse(await readFile(swaggerFile, 'utf8')) as OpenAPIObject;
+  const adminCatalogPaths = new Set([
+    '/admin/products',
+    '/admin/products/{id}',
+    '/admin/products/{id}/variants',
+    '/admin/variants/{id}',
+    '/admin/products/{id}/images',
+    '/admin/products/{id}/images/{imageId}',
+  ]);
   const customManufacturingPaths = new Set([
     '/custom-requests',
     '/custom-requests/{id}',
@@ -100,6 +96,7 @@ export async function configureHttp(
         path.startsWith('/auth/') ||
         path.startsWith('/categories') ||
         path === '/admin/users' ||
+        adminCatalogPaths.has(path) ||
         customManufacturingPaths.has(path),
     ),
   );

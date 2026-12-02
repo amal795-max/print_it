@@ -51,6 +51,7 @@ lerna-debug.log*
 
 # Runtime data
 /.custom-request-uploads/
+/.product-image-uploads/
 pids
 *.pid
 *.seed

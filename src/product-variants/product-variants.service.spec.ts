@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProductVariant } from '../catalog/product-variant.entity.js';
+import type { ProductVariant } from './product-variant.entity.js';
 import type { Product } from '../products/entities/product.entity.js';
 import { ProductVariantsService } from './product-variants.service.js';
 

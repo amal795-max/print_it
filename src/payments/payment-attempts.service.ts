@@ -13,7 +13,7 @@ import {
   type EntityManager,
   type Repository,
 } from 'typeorm';
-import { ProductVariant } from '../catalog/product-variant.entity.js';
+import { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { OrderItem } from '../orders/order-item.entity.js';
 import { Order } from '../orders/order.entity.js';
 import { toOrderResponse } from '../orders/orders.service.js';

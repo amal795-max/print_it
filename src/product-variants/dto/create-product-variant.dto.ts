@@ -11,7 +11,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
-import type { FulfillmentMode } from '../../catalog/product-variant.entity.js';
+import type { FulfillmentMode } from '../product-variant.entity.js';
 
 const MONEY_PATTERN = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
 

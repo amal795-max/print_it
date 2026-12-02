@@ -5,6 +5,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import * as bcrypt from 'bcrypt';
+import { readFile } from 'node:fs/promises';
 import request from 'supertest';
 import {
   afterEach,
@@ -15,13 +16,14 @@ import {
   it,
   vi,
 } from 'vitest';
+import { parse } from 'yaml';
 import { AdminController } from './authentication/admin.controller.js';
 import { AuthenticationController } from './authentication/authentication.controller.js';
 import { AuthenticationService } from './authentication/authentication.service.js';
 import { OtpService } from './authentication/otp/otp.service.js';
+import { UserRole } from './authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from './config/session.config.js';
 import { configureHttp } from './http.config.js';
-import { UserRole } from './authentication/roles/user-role.enum.js';
 import { UsersService } from './users/users.service.js';
 
 const frontend = 'http://localhost:3100';
@@ -451,6 +453,12 @@ describe('HTTP API v1 Auth', () => {
       '/auth/logout': ['post'],
       '/auth/me': ['get'],
       '/admin/users': ['get'],
+      '/admin/products': ['get', 'post'],
+      '/admin/products/{id}': ['get', 'patch'],
+      '/admin/products/{id}/variants': ['post'],
+      '/admin/variants/{id}': ['patch', 'delete'],
+      '/admin/products/{id}/images': ['post'],
+      '/admin/products/{id}/images/{imageId}': ['delete'],
       '/categories': ['get', 'post'],
       '/categories/{id}': ['get', 'patch', 'delete'],
       '/custom-requests': ['post', 'get'],
@@ -511,8 +519,7 @@ describe('HTTP API v1 Auth', () => {
     ]);
     expect(at('register').security).toEqual([{ CsrfToken: [] }]);
     expect(at('logout').security).toEqual([
-      { CsrfToken: [] },
-      { SessionCookie: [] },
+      { SessionCookie: [], CsrfToken: [] },
     ]);
     expect(at('logout').responses['204']).not.toHaveProperty('content');
     for (const path of [
@@ -569,6 +576,17 @@ describe('HTTP API v1 Auth', () => {
         canonical.components.schemas[name],
       );
     }
+    const registerExample = {
+      fullName: schemaProps('register').fullName.example,
+      email: schemaProps('register').email.example,
+      phone: schemaProps('register').phone.example,
+      password: schemaProps('register').password.example,
+    };
+    const loginExample = {
+      email: schemaProps('login').email.example,
+      password: schemaProps('login').password.example,
+    };
+
     const {
       body: { csrfToken },
     } = await bootstrap(agent);

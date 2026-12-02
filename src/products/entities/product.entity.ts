@@ -12,8 +12,8 @@ import {
   type Relation,
 } from 'typeorm';
 import { Category } from '../../catalog/categories/entities/category.entity.js';
-import { ProductImage } from '../../catalog/product-image.entity.js';
-import { ProductVariant } from '../../catalog/product-variant.entity.js';
+import { ProductImage } from '../../product-images/product-image.entity.js';
+import { ProductVariant } from '../../product-variants/product-variant.entity.js';
 
 @Entity('products')
 @Index('products_category_idx', ['categoryId'])

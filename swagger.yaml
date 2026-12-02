@@ -3,8 +3,8 @@ info:
   title: Print It API
   description: |
     RESTful API for a 3D-printing platform for small parts and household replacement components.
-    The served reference covers implemented Auth, Catalog categories, admin user-list, Custom Requests, Quotes,
-    customer order retrieval, and demo-only mock payment routes.
+    The served reference covers implemented Auth, Catalog categories, Admin Catalog products/variants/images,
+    admin user-list, Custom Requests, Quotes, customer order retrieval, and demo-only mock payment routes.
     The canonical target contract is maintained in docs/api/openapi.yaml.
   version: 1.0.0
   contact:
@@ -153,6 +153,88 @@ components:
           type: string
           format: date-time
 
+    ProductImage:
+      type: object
+      required: [id, url, sortOrder]
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+          description: Public catalog image URL, never raw storage key.
+          example: /media/11111111-1111-4111-8111-111111111111
+        altText:
+          type: string
+          nullable: true
+          maxLength: 180
+        sortOrder:
+          type: integer
+          minimum: 0
+
+    AdminProductVariant:
+      type: object
+      required:
+        - id
+        - productId
+        - sku
+        - material
+        - color
+        - price
+        - unitCost
+        - currency
+        - fulfillmentMode
+        - stockQuantity
+        - estimatedProductionDays
+        - isActive
+        - isAvailable
+      properties:
+        id:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+        sku:
+          type: string
+          example: KNOB-PETG-BLK
+        material:
+          type: string
+          example: PETG
+        color:
+          type: string
+          example: Black
+        price:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '150.00'
+        unitCost:
+          type: string
+          nullable: true
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '80.00'
+          description: ADMIN ONLY internal estimated cost per unit.
+        currency:
+          type: string
+          enum: [SYP]
+          example: SYP
+        fulfillmentMode:
+          type: string
+          enum: [IN_STOCK, MADE_TO_ORDER]
+        stockQuantity:
+          type: integer
+          minimum: 0
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+        isActive:
+          type: boolean
+        isAvailable:
+          type: boolean
+          description: Server-derived availability for the current product/variant state.
+
     CreateProductInput:
       type: object
       required: [title, description]
@@ -171,6 +253,125 @@ components:
           type: string
           minLength: 10
           example: Durable 3D-printed replacement handle
+        isActive:
+          type: boolean
+          example: false
+
+    UpdateProductInput:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+        description:
+          type: string
+          minLength: 10
+        isActive:
+          type: boolean
+          description: Publishing requires at least one image and one active variant.
+
+    CreateVariantInput:
+      type: object
+      required: [sku, material, color, price, fulfillmentMode]
+      additionalProperties: false
+      properties:
+        sku:
+          type: string
+          minLength: 3
+          maxLength: 80
+          example: KNOB-PETG-BLK
+        material:
+          type: string
+          minLength: 2
+          maxLength: 80
+          example: PETG
+        color:
+          type: string
+          minLength: 2
+          maxLength: 60
+          example: Black
+        isActive:
+          type: boolean
+          default: true
+        fulfillmentMode:
+          type: string
+          enum: [IN_STOCK, MADE_TO_ORDER]
+          example: IN_STOCK
+        stockQuantity:
+          type: integer
+          minimum: 0
+          default: 0
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+        price:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '150.00'
+        unitCost:
+          type: string
+          nullable: true
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: '80.00'
+
+    UpdateVariantInput:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        sku:
+          type: string
+          minLength: 3
+          maxLength: 80
+        material:
+          type: string
+          minLength: 2
+          maxLength: 80
+        color:
+          type: string
+          minLength: 2
+          maxLength: 60
+        isActive:
+          type: boolean
+        fulfillmentMode:
+          type: string
+          enum: [IN_STOCK, MADE_TO_ORDER]
+        stockQuantity:
+          type: integer
+          minimum: 0
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+        price:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+        unitCost:
+          type: string
+          nullable: true
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+
+    ProductImageUpload:
+      type: object
+      required: [image]
+      properties:
+        image:
+          type: string
+          format: binary
+        altText:
+          type: string
+          maxLength: 180
+        sortOrder:
+          type: integer
+          minimum: 0
 
     AdminProduct:
       type: object
@@ -201,11 +402,11 @@ components:
         images:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/ProductImage'
         variants:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/AdminProductVariant'
         startingPrice:
           type: string
           nullable: true
@@ -1032,14 +1233,17 @@ paths:
                   type: string
                   minLength: 2
                   maxLength: 150
+                  example: Demo Customer
                 email:
                   type: string
                   format: email
                   maxLength: 255
+                  example: demo.customer@example.com
                 phone:
                   type: string
                   minLength: 7
                   maxLength: 20
+                  example: '+963912345678'
                 password:
                   type: string
                   format: password
@@ -1047,6 +1251,7 @@ paths:
                   maxLength: 128
                   description: Maximum 72 UTF-8 bytes due to bcrypt.
                   pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$'
+                  example: 'LocalDemoPass123!'
       responses:
         '201':
           description: Customer created and verification code sent
@@ -1192,11 +1397,13 @@ paths:
                   type: string
                   format: email
                   maxLength: 255
+                  example: demo.customer@example.com
                 password:
                   type: string
                   format: password
                   minLength: 8
                   maxLength: 128
+                  example: 'LocalDemoPass123!'
       responses:
         '200':
           description: Login successful and session cookie rotated
@@ -1311,6 +1518,26 @@ paths:
           description: A verified administrator session is required
 
   /admin/products:
+    get:
+      tags: [Admin - Catalog]
+      summary: List all products including unpublished
+      operationId: adminListProducts
+      description: Requires a verified administrator session.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Product list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminProduct'
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session is required
     post:
       tags: [Admin - Catalog]
       summary: Create unpublished catalog product
@@ -1356,8 +1583,259 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Product title is already in use
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '429':
           $ref: '#/components/responses/AuthRateLimited'
+
+  /admin/products/{id}:
+    get:
+      tags: [Admin - Catalog]
+      summary: Read product including unpublished
+      operationId: adminGetProduct
+      security:
+        - SessionCookie: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Product details with images and variants
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session is required
+        '404':
+          description: Product not found
+    patch:
+      tags: [Admin - Catalog]
+      summary: Update/publish/disable product
+      operationId: adminPatchProduct
+      description: Publishing requires at least one image and one active variant.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProductInput'
+      responses:
+        '200':
+          description: Updated product
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+        '400':
+          description: Invalid request or publish prerequisites not met
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session and a valid CSRF token are required
+        '404':
+          description: Product or category not found
+        '409':
+          description: Product title is already in use
+
+  /admin/products/{id}/variants:
+    post:
+      tags: [Admin - Catalog]
+      summary: Create product variant
+      operationId: adminCreateVariant
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVariantInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProductVariant'
+        '400':
+          description: Invalid fulfillment or request body
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session and a valid CSRF token are required
+        '404':
+          description: Product not found
+        '409':
+          description: SKU or material/color combination already in use
+
+  /admin/variants/{id}:
+    patch:
+      tags: [Admin - Catalog]
+      summary: Update/disable variant
+      operationId: adminPatchVariant
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateVariantInput'
+      responses:
+        '200':
+          description: Updated variant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProductVariant'
+        '400':
+          description: Invalid fulfillment or request body
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session and a valid CSRF token are required
+        '404':
+          description: Variant not found
+        '409':
+          description: SKU or material/color combination already in use
+    delete:
+      tags: [Admin - Catalog]
+      summary: Delete product variant
+      operationId: adminDeleteVariant
+      description: Fails with 409 when the variant is referenced by existing order items.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Variant deleted
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session and a valid CSRF token are required
+        '404':
+          description: Variant not found
+        '409':
+          description: Variant is referenced by existing orders
+
+  /admin/products/{id}/images:
+    post:
+      tags: [Admin - Catalog]
+      summary: Upload catalog product image
+      operationId: adminUploadProductImage
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductImageUpload'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductImage'
+        '400':
+          description: Missing or invalid image fields
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session and a valid CSRF token are required
+        '404':
+          description: Product not found
+        '413':
+          description: Image larger than 10 MiB
+        '415':
+          description: Unsupported media type
+
+  /admin/products/{id}/images/{imageId}:
+    delete:
+      tags: [Admin - Catalog]
+      summary: Remove product image
+      operationId: adminRemoveProductImage
+      description: Cannot remove the last image of an active published product unless first disabled.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: imageId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Image removed
+        '401':
+          description: Authentication required
+        '403':
+          description: A verified administrator session and a valid CSRF token are required
+        '404':
+          description: Product or image not found
+        '409':
+          description: Cannot remove the last image of an active product
 
   /categories:
     get:

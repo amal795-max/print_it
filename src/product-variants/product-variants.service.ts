@@ -10,7 +10,7 @@ import { QueryFailedError, Repository } from 'typeorm';
 import {
   ProductVariant,
   type FulfillmentMode,
-} from '../catalog/product-variant.entity.js';
+} from './product-variant.entity.js';
 import type { AdminProductVariantResponse } from '../products/admin-product.types.js';
 import { Product } from '../products/entities/product.entity.js';
 import { CreateProductVariantDto } from './dto/create-product-variant.dto.js';

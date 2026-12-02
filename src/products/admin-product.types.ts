@@ -1,4 +1,4 @@
-import type { FulfillmentMode } from '../catalog/product-variant.entity.js';
+import type { FulfillmentMode } from '../product-variants/product-variant.entity.js';
 
 export type AdminProductImageResponse = {
   id: string;

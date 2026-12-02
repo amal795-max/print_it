@@ -4,9 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProductVariant } from '../catalog/product-variant.entity.js';
-import type { Product } from './entities/product.entity.js';
+import type { ProductVariant } from '../product-variants/product-variant.entity.js';
+import type { ProductImagesService } from '../product-images/product-images.service.js';
 import type { ProductVariantsService } from '../product-variants/product-variants.service.js';
+import type { Product } from './entities/product.entity.js';
 import { ProductsService } from './products.service.js';
 
 describe('ProductsService', () => {
@@ -22,6 +23,9 @@ describe('ProductsService', () => {
   };
   let productVariantsService: {
     toAdminVariant: ReturnType<typeof vi.fn>;
+  };
+  let productImagesService: {
+    toAdminImage: ReturnType<typeof vi.fn>;
   };
 
   const savedProduct = {
@@ -85,10 +89,19 @@ describe('ProductsService', () => {
             variant.stockQuantity > 0),
       })),
     };
+    productImagesService = {
+      toAdminImage: vi.fn((image) => ({
+        id: image.id,
+        url: `/media/${String(image.storageKey).replace(/^\//, '')}`,
+        altText: image.altText,
+        sortOrder: image.sortOrder,
+      })),
+    };
     service = new ProductsService(
       productRepository as never,
       categoryRepository as never,
       productVariantsService as unknown as ProductVariantsService,
+      productImagesService as unknown as ProductImagesService,
     );
   });
 
@@ -174,6 +187,20 @@ describe('ProductsService', () => {
     expect(result.categoryId).toBeNull();
   });
 
+  it('rejects publishing without an image and active variant', async () => {
+    productRepository.findOne
+      .mockResolvedValueOnce(savedProduct)
+      .mockResolvedValueOnce({
+        ...savedProduct,
+        variants: [],
+        images: [],
+      });
+
+    await expect(
+      service.updateProduct(savedProduct.id, { isActive: true }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('includes variants and images in product details', async () => {
     productRepository.findOne.mockResolvedValue({
       ...savedProduct,
@@ -192,6 +219,7 @@ describe('ProductsService', () => {
     const result = await service.findOne(savedProduct.id);
 
     expect(productVariantsService.toAdminVariant).toHaveBeenCalled();
+    expect(productImagesService.toAdminImage).toHaveBeenCalled();
     expect(result.variants).toHaveLength(1);
     expect(result.images[0]).toMatchObject({
       url: '/media/catalog/handle.webp',

@@ -1,0 +1,39 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LocalProductImageStorage } from './product-image.storage.js';
+
+describe('LocalProductImageStorage', () => {
+  let temp: string;
+  let storage: LocalProductImageStorage;
+
+  beforeEach(async () => {
+    temp = await mkdtemp(join(tmpdir(), 'print-it-product-images-'));
+    storage = new LocalProductImageStorage(temp);
+  });
+
+  afterEach(async () => {
+    await rm(temp, { recursive: true, force: true });
+  });
+
+  it('creates multer diskStorage options', () => {
+    const options = storage.createMulterOptions();
+    expect(options.storage).toBeDefined();
+    expect(options.limits?.files).toBe(1);
+  });
+
+  it('removes stored image files by key', async () => {
+    const key = '11111111-1111-4111-8111-111111111111';
+    await writeFile(join(temp, key), 'image-bytes');
+
+    await storage.remove(key);
+    await expect(storage.remove(key)).resolves.toBeUndefined();
+  });
+
+  it('rejects unsafe keys', async () => {
+    await expect(storage.remove('../private-file')).rejects.toThrow(
+      'Product image not found',
+    );
+  });
+});

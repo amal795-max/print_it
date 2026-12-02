@@ -8,16 +8,15 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Category } from '../catalog/categories/entities/category.entity.js';
-import { ProductImage } from '../catalog/product-image.entity.js';
+import { ProductImagesService } from '../product-images/product-images.service.js';
+import { ProductVariantsService } from '../product-variants/product-variants.service.js';
 import type {
-  AdminProductImageResponse,
   AdminProductResponse,
   AdminProductVariantResponse,
 } from './admin-product.types.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update.product.dto.js';
 import { Product } from './entities/product.entity.js';
-import { ProductVariantsService } from '../product-variants/product-variants.service.js';
 
 export type {
   AdminProductImageResponse,
@@ -35,6 +34,7 @@ export class ProductsService {
     @InjectRepository(Category)
     private readonly categoryRepository: Repository<Category>,
     private readonly productVariantsService: ProductVariantsService,
+    private readonly productImagesService: ProductImagesService,
   ) {}
 
   /**
@@ -87,6 +87,9 @@ export class ProductsService {
     }
 
     if (dto.isActive !== undefined) {
+      if (dto.isActive && !product.isActive) {
+        await this.assertCanPublish(product.id);
+      }
       product.isActive = dto.isActive;
     }
 
@@ -156,6 +159,26 @@ export class ProductsService {
     return category.id;
   }
 
+  private async assertCanPublish(productId: string): Promise<void> {
+    const product = await this.productRepository.findOne({
+      where: { id: productId },
+      relations: { variants: true, images: true },
+    });
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const hasImage = (product.images ?? []).length > 0;
+    const hasActiveVariant = (product.variants ?? []).some(
+      (variant) => variant.isActive,
+    );
+    if (!hasImage || !hasActiveVariant) {
+      throw new BadRequestException(
+        'Publishing requires at least one image and one active variant',
+      );
+    }
+  }
+
   private toAdminProduct(product: Product): AdminProductResponse {
     const mappedVariants = (product.variants ?? []).map((variant) =>
       this.productVariantsService.toAdminVariant(variant, product.isActive),
@@ -167,28 +190,17 @@ export class ProductsService {
       title: product.title,
       description: product.description,
       isActive: product.isActive,
-      images: (product.images ?? []).map((image) => this.toAdminImage(image)),
+      images: (product.images ?? []).map((image) =>
+        this.productImagesService.toAdminImage(image),
+      ),
       variants: mappedVariants,
       startingPrice: this.computeStartingPrice(mappedVariants),
     };
   }
 
-  private toAdminImage(image: ProductImage): AdminProductImageResponse {
-    return {
-      id: image.id,
-      url: this.toPublicMediaUrl(image.storageKey),
-      altText: image.altText,
-      sortOrder: image.sortOrder,
-    };
-  }
-
-  private toPublicMediaUrl(storageKey: string): string {
-    const key = storageKey.replace(/^\//, '');
-    const base = (process.env.PUBLIC_MEDIA_BASE_URL ?? '').replace(/\/$/, '');
-    return base ? `${base}/${key}` : `/media/${key}`;
-  }
-
-  private computeStartingPrice( variants: AdminProductVariantResponse[]): string | null {
+  private computeStartingPrice(
+    variants: AdminProductVariantResponse[],
+  ): string | null {
     const prices = variants
       .filter((variant) => variant.isActive && variant.isAvailable)
       .map((variant) => Number(variant.price))

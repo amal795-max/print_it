@@ -13,6 +13,7 @@ import { CategoriesModule } from './catalog/categories/categories.module.js';
 import { QuotesModule } from './quotes/quotes.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { ProductImagesModule } from './product-images/product-images.module.js';
 import { ProductVariantsModule } from './product-variants/product-variants.module.js';
 import { ProductsModule } from './products/products.module.js';
 
@@ -30,11 +31,13 @@ import { ProductsModule } from './products/products.module.js';
       },
     ]),
     TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: databaseConfig,
     }),
     TypeOrmModule.forFeature(foundationEntities),
     MailerModule.forRootAsync({
+      imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: mailConfig,
     }),
@@ -46,6 +49,7 @@ import { ProductsModule } from './products/products.module.js';
     PaymentsModule,
     ProductsModule,
     ProductVariantsModule,
+    ProductImagesModule,
   ],
   providers: [
     {
