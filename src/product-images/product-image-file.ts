@@ -3,7 +3,7 @@ import {
   PayloadTooLargeException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
-import { open } from 'node:fs/promises';
+import { open, type FileHandle } from 'node:fs/promises';
 import sharp from 'sharp';
 
 export const MAX_PRODUCT_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -56,15 +56,17 @@ function unreadableImage(): UnsupportedMediaTypeException {
   );
 }
 
-async function readSignature(path: string): Promise<Buffer> {
-  const file = await open(path, 'r');
-  try {
-    const header = Buffer.alloc(SIGNATURE_BYTES);
-    const { bytesRead } = await file.read(header, 0, SIGNATURE_BYTES, 0);
-    return header.subarray(0, bytesRead);
-  } finally {
-    await file.close();
-  }
+async function readSignature(file: FileHandle): Promise<Buffer> {
+  const header = Buffer.alloc(SIGNATURE_BYTES);
+  const { bytesRead } = await file.read(header, 0, SIGNATURE_BYTES, 0);
+  return header.subarray(0, bytesRead);
+}
+
+export async function detectProductImageMimeType(file: FileHandle) {
+  const header = await readSignature(file);
+  return Object.keys(formats).find(
+    (type) => isProductImageMimeType(type) && matchesSignature(header, type),
+  );
 }
 
 /**
@@ -84,7 +86,8 @@ export async function validateProductImage(file: UploadedProductImage) {
     );
   }
 
-  const header = await readSignature(file.path);
+  const handle = await open(file.path, 'r');
+  const header = await readSignature(handle).finally(() => handle.close());
   if (!matchesSignature(header, file.mimetype)) {
     throw unreadableImage();
   }

@@ -39,7 +39,7 @@ export class CreateProductDto {
   description!: string;
 
   @ApiPropertyOptional({ example: false })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   isActive?: boolean;
 }

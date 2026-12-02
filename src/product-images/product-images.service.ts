@@ -15,7 +15,11 @@ import {
   validateProductImage,
   type UploadedProductImage,
 } from './product-image-file.js';
-import { ProductImageStorage } from './product-image.storage.js';
+import {
+  isProductImageStorageKey,
+  ProductImageStorage,
+  type StoredProductImage,
+} from './product-image.storage.js';
 
 @Injectable()
 export class ProductImagesService {
@@ -105,6 +109,24 @@ export class ProductImagesService {
       );
     });
     this.logger.log(`Deleted image: ${imageId} from product ${productId}`);
+  }
+
+  async openImage(
+    storageKey: string,
+    canViewDrafts: boolean,
+  ): Promise<StoredProductImage> {
+    if (!isProductImageStorageKey(storageKey)) {
+      throw new NotFoundException('Product image not found');
+    }
+    const image = await this.imageRepository.findOne({
+      where: { storageKey },
+      relations: { product: true },
+    });
+    if (!image?.product || (!image.product.isActive && !canViewDrafts)) {
+      throw new NotFoundException('Product image not found');
+    }
+
+    return this.storage.open(image.storageKey);
   }
 
   toAdminImage(image: ProductImage): AdminProductImageResponse {

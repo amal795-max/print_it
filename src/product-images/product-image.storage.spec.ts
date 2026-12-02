@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -33,8 +33,20 @@ describe('LocalProductImageStorage', () => {
   });
 
   it('rejects unsafe keys', async () => {
+    await expect(storage.open('../private-file')).rejects.toThrow(
+      'Product image not found',
+    );
     await expect(storage.remove('../private-file')).rejects.toThrow(
       'Product image not found',
     );
+  });
+
+  it('refuses to stream symbolic links even when their targets are images', async () => {
+    const key = '11111111-1111-4111-8111-111111111111';
+    const restrictedFile = join(temp, 'private-file');
+    await writeFile(restrictedFile, Buffer.from('89504e470d0a1a0a', 'hex'));
+    await symlink(restrictedFile, join(temp, key));
+
+    await expect(storage.open(key)).rejects.toThrow('Product image not found');
   });
 });

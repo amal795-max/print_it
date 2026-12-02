@@ -473,6 +473,7 @@ describe('HTTP API v1 Auth', () => {
     await agent.get('/api/v1/docs').expect(404);
     const { body } = await agent.get('/api/docs-json').expect(200);
     expect(body.servers).toEqual([expect.objectContaining({ url: '/api/v1' })]);
+    expect(body.paths['/media/{key}'].servers).toEqual([{ url: '/' }]);
     expect(
       Object.fromEntries(
         Object.entries(body.paths).map(([path, operations]) => [
@@ -504,6 +505,7 @@ describe('HTTP API v1 Auth', () => {
       '/admin/products/{id}': ['get', 'patch'],
       '/admin/products/{id}/variants': ['post'],
       '/admin/variants/{id}': ['patch', 'delete'],
+      '/media/{key}': ['get'],
       '/admin/products/{id}/images': ['post'],
       '/admin/products/{id}/images/{imageId}': ['delete'],
       '/categories': ['get', 'post'],

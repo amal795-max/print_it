@@ -55,7 +55,7 @@ export class ProductsService {
       categoryId,
       title,
       description: dto.description.trim(),
-      isActive: dto.isActive ?? false,
+      isActive: false,
     });
 
     const saved = await this.productRepository.save(product);

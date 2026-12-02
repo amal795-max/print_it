@@ -5,11 +5,13 @@ import {
 } from '@nestjs/common';
 import type { MulterOptions } from '@nestjs/platform-express/multer/interfaces/multer-options.interface.js';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { unlink } from 'node:fs/promises';
+import { constants, mkdirSync } from 'node:fs';
+import { open, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import type { Readable } from 'node:stream';
 import { diskStorage } from 'multer';
 import {
+  detectProductImageMimeType,
   isProductImageMimeType,
   MAX_PRODUCT_IMAGE_BYTES,
 } from './product-image-file.js';
@@ -19,7 +21,18 @@ export const PRODUCT_IMAGE_UPLOAD_DIR = resolve('.product-image-uploads');
 const STORAGE_KEY_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+export function isProductImageStorageKey(key: string): boolean {
+  return STORAGE_KEY_PATTERN.test(key);
+}
+
+export interface StoredProductImage {
+  stream: Readable;
+  mimeType: string;
+  sizeBytes: number;
+}
+
 export abstract class ProductImageStorage {
+  abstract open(key: string): Promise<StoredProductImage>;
   abstract remove(key: string): Promise<void>;
   abstract resolvePath(key: string): string;
   abstract createMulterOptions(): MulterOptions;
@@ -75,6 +88,39 @@ export class LocalProductImageStorage implements ProductImageStorage {
     return this.path(key);
   }
 
+  async open(key: string): Promise<StoredProductImage> {
+    const file = await open(
+      this.path(key),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    ).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ELOOP') {
+        throw new NotFoundException('Product image not found');
+      }
+      throw error;
+    });
+
+    try {
+      const stat = await file.stat();
+      if (
+        !stat.isFile() ||
+        stat.size === 0 ||
+        stat.size > MAX_PRODUCT_IMAGE_BYTES
+      ) {
+        throw new NotFoundException('Product image not found');
+      }
+      const mimeType = await detectProductImageMimeType(file);
+      if (!mimeType) throw new NotFoundException('Product image not found');
+      return {
+        stream: file.createReadStream({ start: 0 }),
+        mimeType,
+        sizeBytes: stat.size,
+      };
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
+  }
+
   async remove(key: string): Promise<void> {
     await unlink(this.path(key)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
@@ -82,7 +128,7 @@ export class LocalProductImageStorage implements ProductImageStorage {
   }
 
   private path(key: string): string {
-    if (!STORAGE_KEY_PATTERN.test(key)) {
+    if (!isProductImageStorageKey(key)) {
       this.logger.warn('Rejected unsafe product image storage key');
       throw new NotFoundException('Product image not found');
     }

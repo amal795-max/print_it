@@ -35,7 +35,7 @@ export class CreateProductVariantDto {
   color!: string;
 
   @ApiPropertyOptional({ default: true })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   isActive?: boolean;
 
@@ -44,7 +44,7 @@ export class CreateProductVariantDto {
   fulfillmentMode!: FulfillmentMode;
 
   @ApiPropertyOptional({ minimum: 0, default: 0 })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsInt()
   @Min(0)
   stockQuantity?: number;
