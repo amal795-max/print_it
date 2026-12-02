@@ -20,10 +20,9 @@ import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
 import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
-import { CreateProductVariantDto } from './dto/create-product-variant.dto.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
-import { ProductsService } from './products.service.js';
 import { UpdateProductDto } from './dto/update.product.dto.js';
+import { ProductsService } from './products.service.js';
 
 @ApiTags('Admin - Catalog')
 @ApiCookieAuth('SessionCookie')
@@ -39,17 +38,6 @@ export class ProductsController {
   @ApiOperation({ summary: 'Create unpublished catalog product' })
   create(@Body() createProductDto: CreateProductDto) {
     return this.productsService.create(createProductDto);
-  }
-
-  @Post(':id/variants')
-  @ApiSecurity('CsrfToken')
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create product variant' })
-  createVariant(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() createProductVariantDto: CreateProductVariantDto,
-  ) {
-    return this.productsService.createVariant(id, createProductVariantDto);
   }
 
   @Patch(':id')
