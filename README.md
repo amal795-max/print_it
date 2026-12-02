@@ -44,6 +44,110 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+## Seed local development accounts
+
+The seed command creates one verified customer and one verified admin in an
+already-initialized local PostgreSQL database. Add the following settings to
+your private, gitignored `.env` file or supply them through your local
+environment. Fill in the three blank password values before running the command.
+Choose unique local account passwords with at least eight characters, including
+uppercase, lowercase, a number, and a symbol, up to 72 UTF-8 bytes.
+
+```dotenv
+NODE_ENV=development
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_USERNAME=postgres
+DB_NAME=print_it_dev
+DB_PASSWORD=
+
+DEV_SEED_CUSTOMER_FULL_NAME="Local Seed Customer"
+DEV_SEED_CUSTOMER_EMAIL=seed.customer@example.test
+DEV_SEED_CUSTOMER_PHONE=+12025550101
+DEV_SEED_CUSTOMER_PASSWORD=
+
+DEV_SEED_ADMIN_FULL_NAME="Local Seed Admin"
+DEV_SEED_ADMIN_EMAIL=seed.admin@example.test
+DEV_SEED_ADMIN_PHONE=+12025550102
+DEV_SEED_ADMIN_PASSWORD=
+```
+
+Opt in for a single run from the project root.
+
+```bash
+PRINT_IT_DEV_SEED=1 npm run seed:dev
+```
+
+Use the local `print_it_dev` instance directly on `127.0.0.1` or `::1`.
+Inherited environment variables take precedence over `.env`.
+The seeder checks both `DB_NAME` and the connected server's
+`current_database()` before accessing user accounts.
+Rerunning with matching details and passwords skips those accounts. A
+conflicting email or phone, or a mismatch in name, role, verification status,
+or password, aborts the transaction without changing existing users.
+
+## Order pricing configuration
+
+Set the fixed fee for supported demo deliveries in the backend `.env`.
+New demo prices use the new Syrian pound (SYP) and are represented as decimal
+strings with two places.
+
+```dotenv
+SHIPPING_FEE_SYP=300.00
+```
+
+The demo fee is 300.00 new Syrian pounds, equivalent to 30,000.00 old Syrian
+pounds for this demo. Delivery pricing has no shipping-provider integration.
+Missing or invalid configuration prevents a preview or a new acceptance.
+Review the denomination of historical sample prices before using them in a
+new demo. The application performs no currency conversion.
+
+Before confirming a quote, show the result of
+`GET /api/v1/quotes/{id}/shipping-preview`. Acceptance requires the preview's
+`shippingFee` as `expectedShippingFee` along with the shipping address. If the
+server returns `409 SHIPPING_PRICE_CHANGED`, refresh the preview and ask the
+customer to confirm again. The server calculates and saves the delivery fee
+and final total on the order.
+
+## Customer orders and demo payments
+
+Verified customer sessions can read only their own orders:
+
+- `GET /api/v1/orders?page=1&limit=20` returns `{ data, pagination }`.
+- `GET /api/v1/orders/{id}` returns the order, item snapshots, review flags,
+  decimal SYP amounts, and the saved shipping-address snapshot.
+- `GET /api/v1/orders/{id}/payment-attempts` returns that order's mock attempts.
+
+The payment flow is **MOCK/DEMO ONLY**. It makes no banking, Sham Cash, payment
+provider, credential, or other external network call. The write route is disabled
+by default and is available only when `NODE_ENV` is exactly `development` or
+`test`. To opt in for a local or disposable test environment, set:
+
+```dotenv
+NODE_ENV=development
+MOCK_PAYMENTS_ENABLED=true
+```
+
+After login, fetch a fresh CSRF token and submit it with the session cookie,
+an 8–128 character `Idempotency-Key`, and one canonical scenario:
+
+```http
+POST /api/v1/orders/{id}/payment-attempts
+X-CSRF-Token: <session-bound token>
+Idempotency-Key: <one key per logical attempt>
+Content-Type: application/json
+
+{"testScenario":"SUCCESS"}
+```
+
+`SUCCESS` records a `SUCCEEDED` attempt and atomically moves an eligible order
+from `PENDING_PAYMENT` to `CONFIRMED`. `FAILURE` records a `FAILED` attempt with
+`SIMULATED_FAILURE` and leaves the order pending. Amount and `SYP` currency always
+come from the persisted order; the request cannot supply a total. A replay with
+the same key and body returns HTTP 200, while a new attempt returns HTTP 201.
+Mock success does not start manufacturing or mark an order ready, shipped, or
+delivered.
+
 ## Run tests
 
 ```bash

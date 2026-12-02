@@ -1,48 +1,92 @@
-// import 'reflect-metadata';
-// import { ExecutionContext } from '@nestjs/common';
-// import { Reflector } from '@nestjs/core';
-// import { UserRole } from '../../users/user-role.enum.js';
-// import { RolesGuard } from './roles.guard.js';
-// import { ROLES_KEY } from './roles.decorator.js';
+import 'reflect-metadata';
+import { Reflector } from '@nestjs/core';
+import { ExecutionContextHost } from '@nestjs/core/internal';
+import { Roles } from './roles.decorator.js';
+import { RolesGuard } from './roles.guard.js';
+import { UserRole } from './user-role.enum.js';
 
-// describe('RolesGuard', () => {
-//   const defaultHandler = () => undefined;
-//   let guard: RolesGuard;
+class PublicController {
+  read() {}
+}
 
-//   beforeEach(() => {
-//     guard = new RolesGuard(new Reflector());
-//   });
+@Roles(UserRole.CUSTOMER)
+class RestrictedController {
+  read() {}
 
-//   const createContext = (
-//     role?: UserRole,
-//     handler = defaultHandler,
-//   ): ExecutionContext =>
-//     ({
-//       getHandler: () => handler,
-//       getClass: () => RolesGuard,
-//       switchToHttp: () => ({
-//         getRequest: () => ({
-//           user: role === undefined ? undefined : { role },
-//         }),
-//       }),
-//     }) as ExecutionContext;
+  @Roles(UserRole.ADMIN)
+  review() {}
 
-//   it('allows routes without role metadata', () => {
-//     expect(guard.canActivate(createContext())).toBe(true);
-//   });
+  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  attachment() {}
+}
 
-//   it('allows a user whose role is permitted', () => {
-//     const handler = () => undefined;
-//     Reflect.defineMetadata(ROLES_KEY, [UserRole.ADMIN], handler);
+describe('RolesGuard', () => {
+  const guard = new RolesGuard(new Reflector());
 
-//     expect(guard.canActivate(createContext(UserRole.ADMIN, handler))).toBe(true);
-//   });
+  function context(
+    controller: typeof PublicController | typeof RestrictedController,
+    handler: () => void,
+    role?: UserRole,
+  ) {
+    const request = role === undefined ? {} : { user: { role } };
+    return new ExecutionContextHost([request], controller, handler);
+  }
 
-//   it('denies users without a permitted role', () => {
-//     const handler = () => undefined;
-//     Reflect.defineMetadata(ROLES_KEY, [UserRole.ADMIN], handler);
+  it('allows a request on a route with no role metadata', () => {
+    expect(
+      guard.canActivate(
+        context(PublicController, PublicController.prototype.read),
+      ),
+    ).toBe(true);
+  });
 
-//     expect(guard.canActivate(createContext(UserRole.CUSTOMER, handler))).toBe(false);
-//     expect(guard.canActivate(createContext(undefined, handler))).toBe(false);
-//   });
-// });
+  it.each([
+    [UserRole.CUSTOMER, true],
+    [UserRole.ADMIN, false],
+    [undefined, false],
+  ])('enforces the controller role for %s', (role, allowed) => {
+    expect(
+      guard.canActivate(
+        context(
+          RestrictedController,
+          RestrictedController.prototype.read,
+          role,
+        ),
+      ),
+    ).toBe(allowed);
+  });
+
+  it.each([
+    [UserRole.ADMIN, true],
+    [UserRole.CUSTOMER, false],
+    [undefined, false],
+  ])(
+    'uses the handler role instead of the controller role for %s',
+    (role, allowed) => {
+      expect(
+        guard.canActivate(
+          context(
+            RestrictedController,
+            RestrictedController.prototype.review,
+            role,
+          ),
+        ),
+      ).toBe(allowed);
+    },
+  );
+
+  it.each([UserRole.CUSTOMER, UserRole.ADMIN])(
+    'allows %s when the handler permits both roles',
+    (role) => {
+      expect(
+        guard.canActivate(
+          context(
+            RestrictedController,
+            RestrictedController.prototype.attachment,
+            role,
+          ),
+        ),
+      ).toBe(true);
+    },
+  );
+});

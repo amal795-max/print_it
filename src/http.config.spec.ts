@@ -418,7 +418,7 @@ describe('HTTP API v1 Auth', () => {
     expect(users.findByEmail).toHaveBeenCalledTimes(3);
   });
 
-  it('serves Swagger generated from implemented controllers', async () => {
+  it('serves Swagger with usable Auth examples and all implemented operations', async () => {
     const agent = request.agent(app.getHttpServer());
     await agent.get('/api/docs').expect(200);
     await agent.get('/api/v1/docs').expect(404);
@@ -428,7 +428,18 @@ describe('HTTP API v1 Auth', () => {
       Object.fromEntries(
         Object.entries(body.paths).map(([path, operations]) => [
           path,
-          Object.keys(operations as object),
+          Object.keys(operations as object).filter((key) =>
+            [
+              'get',
+              'put',
+              'post',
+              'delete',
+              'options',
+              'head',
+              'patch',
+              'trace',
+            ].includes(key),
+          ),
         ]),
       ),
     ).toEqual({
@@ -440,6 +451,19 @@ describe('HTTP API v1 Auth', () => {
       '/auth/logout': ['post'],
       '/auth/me': ['get'],
       '/admin/users': ['get'],
+      '/categories': ['get', 'post'],
+      '/categories/{id}': ['get', 'patch', 'delete'],
+      '/custom-requests': ['post', 'get'],
+      '/custom-requests/{id}': ['get', 'patch'],
+      '/custom-requests/{id}/attachments/{attachmentId}/content': ['get'],
+      '/admin/custom-requests': ['get'],
+      '/admin/custom-requests/{id}': ['get', 'patch'],
+      '/admin/custom-requests/{id}/quotes': ['post'],
+      '/quotes/{id}': ['get', 'patch'],
+      '/quotes/{id}/shipping-preview': ['get'],
+      '/orders': ['get'],
+      '/orders/{id}': ['get'],
+      '/orders/{id}/payment-attempts': ['get', 'post'],
     });
 
     const at = (path: string) => body.paths['/auth/' + path].post;
@@ -490,19 +514,61 @@ describe('HTTP API v1 Auth', () => {
       { CsrfToken: [] },
       { SessionCookie: [] },
     ]);
-    expect(at('logout').responses['204']).toBeDefined();
-
-    const registerExample = {
-      fullName: schemaProps('register').fullName.example,
-      email: schemaProps('register').email.example,
-      phone: schemaProps('register').phone.example,
-      password: schemaProps('register').password.example,
-    };
-    const loginExample = {
-      email: schemaProps('login').email.example,
-      password: schemaProps('login').password.example,
-    };
-
+    expect(at('logout').responses['204']).not.toHaveProperty('content');
+    for (const path of [
+      'register',
+      'verify-otp',
+      'resend-otp',
+      'login',
+      'logout',
+    ]) {
+      expect(at(path).security).toEqual([
+        path === 'logout'
+          ? { SessionCookie: [], CsrfToken: [] }
+          : { CsrfToken: [] },
+      ]);
+      for (const parameter of at(path).parameters ?? []) {
+        const definition = parameter.$ref
+          ? body.components.parameters?.[parameter.$ref.split('/').at(-1)]
+          : parameter;
+        expect(definition).toBeDefined();
+        expect(definition).not.toMatchObject({
+          in: 'header',
+          name: expect.stringMatching(/^x-csrf-token$/i),
+        });
+      }
+    }
+    const canonical = parse(
+      await readFile(
+        new URL('../docs/api/openapi.yaml', import.meta.url),
+        'utf8',
+      ),
+    );
+    for (const path of ['register', 'login', 'verify-otp', 'resend-otp']) {
+      expect(
+        canonical.paths['/auth/' + path].post.requestBody.content[
+          'application/json'
+        ].example,
+      ).toEqual(at(path).requestBody.content['application/json'].example);
+    }
+    const issue = body.paths['/admin/custom-requests/{id}/quotes'].post;
+    const getQuote = body.paths['/quotes/{id}'].get;
+    expect(issue.security).toEqual([{ SessionCookie: [], CsrfToken: [] }]);
+    expect(getQuote.security).toEqual([{ SessionCookie: [] }]);
+    expect(issue.requestBody.content['application/json'].schema.$ref).toBe(
+      '#/components/schemas/CreateQuoteInput',
+    );
+    expect(issue.responses['201'].content['application/json'].schema.$ref).toBe(
+      '#/components/schemas/AdminQuote',
+    );
+    expect(
+      getQuote.responses['200'].content['application/json'].schema.$ref,
+    ).toBe('#/components/schemas/Quote');
+    for (const name of ['CreateQuoteInput', 'AdminQuote', 'Quote']) {
+      expect(body.components.schemas[name]).toEqual(
+        canonical.components.schemas[name],
+      );
+    }
     const {
       body: { csrfToken },
     } = await bootstrap(agent);

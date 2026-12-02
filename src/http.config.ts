@@ -79,37 +79,29 @@ export async function configureHttp(
     }),
   );
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Print It API')
-    .setDescription(
-      'RESTful API for a 3D-printing platform for small parts and household replacement components. Runtime docs are generated from implemented Nest controllers. The canonical target contract is maintained in docs/api/openapi.yaml.',
-    )
-    .setVersion('1.0.0')
-    .addServer('/api/v1', 'Current server (local or public tunnel)')
-    .addCookieAuth(
-      'sid',
-      {
-        type: 'apiKey',
-        in: 'cookie',
-        name: 'sid',
-        description:
-          'Signed HttpOnly session cookie. SameSite is Strict. Secure is enabled in production.',
-      },
-      'SessionCookie',
-    )
-    .addApiKey(
-      {
-        type: 'apiKey',
-        in: 'header',
-        name: 'X-CSRF-Token',
-        description:
-          'Token from GET /auth/csrf-token. Fetch a fresh token after login.',
-      },
-      'CsrfToken',
-    )
-    .build();
-
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  normalizeSwaggerPaths(document);
+  const swaggerFile = new URL('../swagger.yaml', import.meta.url);
+  const document = parse(await readFile(swaggerFile, 'utf8')) as OpenAPIObject;
+  const customManufacturingPaths = new Set([
+    '/custom-requests',
+    '/custom-requests/{id}',
+    '/custom-requests/{id}/attachments/{attachmentId}/content',
+    '/admin/custom-requests',
+    '/admin/custom-requests/{id}',
+    '/admin/custom-requests/{id}/quotes',
+    '/quotes/{id}',
+    '/quotes/{id}/shipping-preview',
+    '/orders',
+    '/orders/{id}',
+    '/orders/{id}/payment-attempts',
+  ]);
+  document.paths = Object.fromEntries(
+    Object.entries(document.paths).filter(
+      ([path]) =>
+        path.startsWith('/auth/') ||
+        path.startsWith('/categories') ||
+        path === '/admin/users' ||
+        customManufacturingPaths.has(path),
+    ),
+  );
   SwaggerModule.setup('docs', app, document, { useGlobalPrefix: true });
 }

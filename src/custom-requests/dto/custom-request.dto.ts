@@ -1,9 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
+import { PartialType, PickType } from '@nestjs/mapped-types';
 import { Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsIn,
   IsInt,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -11,10 +15,16 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import {
+  COLOR_PREFERENCES,
+  MATERIAL_PREFERENCES,
+  type ColorPreference,
+  type MaterialPreference,
+} from '../custom-request-preferences.js';
 import type {
   CustomRequestType,
   MeasurementsMm,
-} from './custom-request.entity.js';
+} from '../custom-request.entity.js';
 
 function formInteger({ value }: { value: unknown }): unknown {
   return typeof value === 'string' && value.length > 0 && !/\D/.test(value)
@@ -45,8 +55,41 @@ export class CreateCustomRequestDto {
   quantity!: number;
 
   @ValidateIf((_, value) => value !== undefined)
+  @IsIn(MATERIAL_PREFERENCES)
+  preferredMaterial?: MaterialPreference;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(COLOR_PREFERENCES)
+  preferredColor?: ColorPreference;
+
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   measurementsJson?: string;
+}
+
+export class ResubmitCustomRequestDto extends PartialType(
+  PickType(CreateCustomRequestDto, [
+    'title',
+    'description',
+    'quantity',
+    'measurementsJson',
+  ] as const),
+  { skipNullProperties: false },
+) {
+  @IsIn(['SUBMITTED'])
+  status!: 'SUBMITTED';
+
+  @Transform(({ value }: { value: unknown }) => {
+    const ids = Array.isArray(value) ? value : [value];
+    return ids.map((id: unknown) =>
+      typeof id === 'string' ? id.toLowerCase() : id,
+    );
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  removeAttachmentIds?: string[];
 }
 
 export class CustomRequestsPageDto {

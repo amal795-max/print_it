@@ -8,23 +8,34 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import request from 'supertest';
-import { DataSource, type FindManyOptions, type FindOneOptions } from 'typeorm';
+import {
+  DataSource,
+  type FindManyOptions,
+  type FindOneOptions,
+  type FindOperator,
+  type FindOptionsWhere,
+} from 'typeorm';
 import { OtpService } from '../authentication/otp/otp.service.js';
+import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../config/session.config.js';
 import { configureHttp } from '../http.config.js';
 import { Quote } from '../quotes/quote.entity.js';
-import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { UsersService } from '../users/users.service.js';
 import {
   AttachmentStorage,
   LocalAttachmentStorage,
 } from './attachment-storage.js';
+import {
+  COLOR_PREFERENCES,
+  MATERIAL_PREFERENCES,
+} from './custom-request-preferences.js';
 import { CustomRequest } from './custom-request.entity.js';
 import { CustomRequestsModule } from './custom-requests.module.js';
 import { RequestAttachment } from './request-attachment.entity.js';
 import { MAX_PHOTO_BYTES } from './request-photo.js';
 
 const base = '/api/v1/custom-requests';
+const adminBase = '/api/v1/admin/custom-requests';
 const csrfPath = '/api/v1/auth/csrf-token';
 const createdAt = new Date('2026-01-01T00:00:00.000Z');
 const owner = {
@@ -50,23 +61,27 @@ const fields = {
 };
 
 const storedRequests = new Map<string, CustomRequest>();
+function matches(
+  row: CustomRequest,
+  where?: FindOneOptions<CustomRequest>['where'],
+) {
+  return (
+    !Array.isArray(where) &&
+    (where?.id === undefined || row.id === where.id) &&
+    (where?.customerId === undefined || row.customerId === where.customerId) &&
+    (where?.status === undefined || row.status === where.status)
+  );
+}
+
 const requestRepository = {
   findOne: vi.fn(
     async ({ where }: FindOneOptions<CustomRequest>) =>
-      [...storedRequests.values()].find(
-        (row) =>
-          !Array.isArray(where) &&
-          row.id === where?.id &&
-          row.customerId === where.customerId,
-      ) ?? null,
+      [...storedRequests.values()].find((row) => matches(row, where)) ?? null,
   ),
   find: vi.fn(
     async ({ where, skip = 0, take }: FindManyOptions<CustomRequest>) => {
       const rows = [...storedRequests.values()]
-        .filter(
-          (row) =>
-            !Array.isArray(where) && row.customerId === where?.customerId,
-        )
+        .filter((row) => matches(row, where))
         .sort(
           (a, b) =>
             b.createdAt.getTime() - a.createdAt.getTime() ||
@@ -76,10 +91,8 @@ const requestRepository = {
     },
   ),
   countBy: vi.fn(
-    async ({ customerId }: { customerId: string }) =>
-      [...storedRequests.values()].filter(
-        (row) => row.customerId === customerId,
-      ).length,
+    async (where: FindOptionsWhere<CustomRequest>) =>
+      [...storedRequests.values()].filter((row) => matches(row, where)).length,
   ),
 };
 const attachmentRepository = {
@@ -102,6 +115,19 @@ const attachmentRepository = {
 const writeAttachments = vi.fn((rows: RequestAttachment[]) =>
   rows.map((row) => Object.assign(row, { id: randomUUID(), createdAt })),
 );
+const lockRequest = vi.fn(
+  (rows: Map<string, CustomRequest>, options: FindOneOptions<CustomRequest>) =>
+    [...rows.values()].find((row) => matches(row, options.where)) ?? null,
+);
+const updateRequest = vi.fn(
+  (row: CustomRequest, values: Partial<CustomRequest>) => {
+    for (const [field, value] of Object.entries(values)) {
+      if (value !== undefined) Object.assign(row, { [field]: value });
+    }
+  },
+);
+
+let transactionTail = Promise.resolve();
 const dataSource = {
   options: { type: 'postgres' },
   entityMetadatas: [],
@@ -110,26 +136,74 @@ const dataSource = {
     if (entity === RequestAttachment) return attachmentRepository;
     return {};
   },
-  transaction: vi.fn(
-    async (work: (manager: unknown) => Promise<CustomRequest>) => {
-      const row = await work({
+  transaction: vi.fn((work: (manager: unknown) => Promise<unknown>) => {
+    const transaction = transactionTail.then(async () => {
+      const rows = new Map(
+        [...storedRequests].map(([id, row]) => [
+          id,
+          Object.assign(new CustomRequest(), row, {
+            attachments: [...row.attachments],
+          }),
+        ]),
+      );
+      const result = await work({
         create: <T extends CustomRequest | RequestAttachment>(
           entity: new () => T,
           input: Partial<T>,
         ) => Object.assign(new entity(), input),
-        save: async (row: CustomRequest | RequestAttachment[]) =>
-          Array.isArray(row)
-            ? writeAttachments(row)
-            : Object.assign(row, {
-                id: randomUUID(),
-                createdAt,
-                updatedAt: createdAt,
-              }),
+        save: async (input: CustomRequest | RequestAttachment[]) => {
+          if (Array.isArray(input)) {
+            const added = writeAttachments(input);
+            for (const attachment of added) {
+              rows.get(attachment.requestId)!.attachments.push(attachment);
+            }
+            return added;
+          }
+          Object.assign(input, {
+            id: randomUUID(),
+            createdAt,
+            updatedAt: createdAt,
+            attachments: [],
+          });
+          rows.set(input.id, input);
+          return input;
+        },
+        findOne: async (
+          _entity: typeof CustomRequest,
+          options: FindOneOptions<CustomRequest>,
+        ) => lockRequest(rows, options),
+        findBy: async (
+          _entity: typeof RequestAttachment,
+          where: { requestId: string },
+        ) => rows.get(where.requestId)!.attachments,
+        delete: async (
+          _entity: typeof RequestAttachment,
+          where: { requestId: string; id: FindOperator<string[]> },
+        ) => {
+          const row = rows.get(where.requestId)!;
+          row.attachments = row.attachments.filter(
+            ({ id }) => !where.id.value.includes(id),
+          );
+        },
+        update: async (
+          _entity: typeof CustomRequest,
+          id: string,
+          values: Partial<CustomRequest>,
+        ) => updateRequest(rows.get(id)!, values),
+        getRepository: () => ({
+          findOne: async ({ where }: FindOneOptions<CustomRequest>) =>
+            [...rows.values()].find((row) => matches(row, where)) ?? null,
+        }),
       });
-      storedRequests.set(row.id, row);
-      return row;
-    },
-  ),
+      for (const [id, row] of rows) storedRequests.set(id, row);
+      return result;
+    });
+    transactionTail = transaction.then(
+      () => undefined,
+      () => undefined,
+    );
+    return transaction;
+  }),
 };
 
 @Global()
@@ -235,6 +309,35 @@ describe('Custom Requests HTTP API', () => {
     });
   }
 
+  function review(
+    administrator: Awaited<ReturnType<typeof login>>,
+    id: string,
+    body: object,
+  ) {
+    return administrator.agent
+      .patch(`${adminBase}/${id}`)
+      .set('X-CSRF-Token', administrator.token)
+      .send(body);
+  }
+
+  function resubmit(customer: Awaited<ReturnType<typeof login>>, id: string) {
+    return customer.agent
+      .patch(`${base}/${id}`)
+      .set('X-CSRF-Token', customer.token)
+      .field('status', 'SUBMITTED');
+  }
+
+  async function askForInfo(
+    administrator: Awaited<ReturnType<typeof login>>,
+    id: string,
+  ) {
+    await review(administrator, id, { status: 'UNDER_REVIEW' }).expect(200);
+    await review(administrator, id, {
+      status: 'NEEDS_INFO',
+      reviewNote: 'Please include the width.',
+    }).expect(200);
+  }
+
   it.each([1, 2, 3, 4, 5])(
     'creates a SUBMITTED request with %i validated photos',
     async (count) => {
@@ -247,6 +350,8 @@ describe('Custom Requests HTTP API', () => {
       const submission = upload(agent, token, {
         ...fields,
         measurementsJson: JSON.stringify(measurements),
+        preferredMaterial: 'TPU',
+        preferredColor: 'MULTICOLOR',
       });
       const photos = [
         { file: png, fileName: 'قطعة.png', mimeType: 'image/png' },
@@ -268,6 +373,8 @@ describe('Custom Requests HTTP API', () => {
         id: stored.id,
         customerId: owner.id,
         quantity: 2,
+        preferredMaterial: 'TPU',
+        preferredColor: 'MULTICOLOR',
         measurements,
         status: 'SUBMITTED',
         reviewNote: null,
@@ -286,6 +393,10 @@ describe('Custom Requests HTTP API', () => {
         }),
         createdAt: createdAt.toISOString(),
         updatedAt: createdAt.toISOString(),
+      });
+      expect(stored).toMatchObject({
+        preferredMaterial: 'TPU',
+        preferredColor: 'MULTICOLOR',
       });
       expect(stored.attachments.map(({ sizeBytes }) => sizeBytes)).toEqual(
         photos.map(({ file }) => String(file.length)),
@@ -374,16 +485,33 @@ describe('Custom Requests HTTP API', () => {
       ['sourceRequestId', randomUUID()],
       ['material', 'PETG'],
       ['color', 'black'],
+      ['preferredMaterial', ' '],
+      ['preferredMaterial', 'Nylon'],
+      ['preferredMaterial', 'petg'],
+      ['preferredMaterial', ' PETG '],
+      ['preferredMaterial', 'MULTICOLOR'],
+      ['preferredColor', ''],
+      ['preferredColor', 'أزرق مطفي'],
+      ['preferredColor', 'black\tblue'],
+      ['preferredColor', 'BLACK '],
+      ['preferredColor', 'PLA'],
     ]) {
       const response = await withPng(
         upload(agent, token, { ...fields, [field]: value }),
       ).expect(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
       expect(response.body.error.details.fields).toContainEqual(
         expect.objectContaining({ field }),
       );
     }
     const duplicate = upload(agent, token).field('quantity', '3');
     await withPng(duplicate).expect(400);
+    await withPng(
+      upload(agent, token, { ...fields, preferredColor: 'BLUE' }).field(
+        'preferredColor',
+        'BLACK',
+      ),
+    ).expect(400);
     const badMeasurements = await withPng(
       upload(agent, token, {
         ...fields,
@@ -406,17 +534,42 @@ describe('Custom Requests HTTP API', () => {
     expect(dataSource.transaction).not.toHaveBeenCalled();
   });
 
-  it('paginates only the customer’s requests and maps existing review and quote metadata', async () => {
+  it('paginates only the customer’s requests and preserves saved legacy preferences and quote metadata', async () => {
     const { agent, token } = await login();
     const foreign = await login(other);
     const first = (await withPng(upload(agent, token)).expect(201)).body;
-    const newest = (await withPng(upload(agent, token)).expect(201)).body;
+    const newest = (
+      await withPng(
+        upload(agent, token, {
+          ...fields,
+          preferredMaterial: 'PETG',
+          preferredColor: 'BLUE',
+        }),
+      ).expect(201)
+    ).body;
+    expect(first).toMatchObject({
+      preferredMaterial: null,
+      preferredColor: null,
+    });
+    expect(storedRequests.get(first.id)).toMatchObject({
+      preferredMaterial: null,
+      preferredColor: null,
+    });
+    expect(newest).toMatchObject({
+      preferredMaterial: 'PETG',
+      preferredColor: 'BLUE',
+    });
     const excluded = (
       await withPng(upload(foreign.agent, foreign.token)).expect(201)
     ).body;
     const later = new Date('2026-02-01T00:00:00.000Z');
     const quoteId = randomUUID();
+    const legacyPreferences = {
+      preferredMaterial: 'Nylon if available',
+      preferredColor: 'أسود مطفي مع حواف زرقاء',
+    };
     Object.assign(storedRequests.get(newest.id)!, {
+      ...legacyPreferences,
       createdAt: later,
       updatedAt: later,
       status: 'QUOTED',
@@ -427,6 +580,7 @@ describe('Custom Requests HTTP API', () => {
     });
     const expectedNewest = {
       ...newest,
+      ...legacyPreferences,
       createdAt: later.toISOString(),
       updatedAt: later.toISOString(),
       status: 'QUOTED',
@@ -443,6 +597,10 @@ describe('Custom Requests HTTP API', () => {
     });
     expect(requestRepository.find).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        select: expect.objectContaining({
+          preferredMaterial: true,
+          preferredColor: true,
+        }),
         where: { customerId: owner.id },
         order: { createdAt: 'DESC', id: 'DESC' },
         skip: 1,
@@ -459,6 +617,35 @@ describe('Custom Requests HTTP API', () => {
     await agent.get(`${base}/${excluded.id}`).expect(404);
     await agent.get(`${base}/not-a-uuid`).expect(404);
     await foreign.agent.get(`${base}/${newest.id}`).expect(404);
+  });
+
+  it('serves multipart preference enums and nullable string responses in Swagger', async () => {
+    const { body } = await request(app.getHttpServer())
+      .get('/api/docs-json')
+      .expect(200);
+    const create =
+      body.paths['/custom-requests'].post.requestBody.content[
+        'multipart/form-data'
+      ];
+    expect(create.schema.$ref).toBe(
+      '#/components/schemas/CreateCustomMultipart',
+    );
+    const { CreateCustomMultipart, CustomRequest } = body.components.schemas;
+    for (const [field, values] of [
+      ['preferredMaterial', MATERIAL_PREFERENCES],
+      ['preferredColor', COLOR_PREFERENCES],
+    ] as const) {
+      expect(CreateCustomMultipart.required).not.toContain(field);
+      expect(CreateCustomMultipart.properties[field]).toMatchObject({
+        type: 'string',
+        enum: values,
+      });
+      expect(CustomRequest.properties[field]).toMatchObject({
+        type: 'string',
+        nullable: true,
+      });
+      expect(CustomRequest.properties[field]).not.toHaveProperty('enum');
+    }
   });
 
   it('streams private image bytes only to the owner or an administrator', async () => {
@@ -491,6 +678,490 @@ describe('Custom Requests HTTP API', () => {
       storedRequests.get(body.id)!.attachments[0].storageKey,
     );
     await agent.get(contentUrl).expect(404);
+  });
+
+  it('lists and filters across customers and returns only documented detail and attachment metadata', async () => {
+    const customer = await login();
+    const foreign = await login(other);
+    const administrator = await login(admin);
+    const first = (
+      await withPng(upload(customer.agent, customer.token)).expect(201)
+    ).body;
+    const second = (
+      await withPng(upload(foreign.agent, foreign.token)).expect(201)
+    ).body;
+    await review(administrator, second.id, { status: 'UNDER_REVIEW' }).expect(
+      200,
+    );
+    const newest = storedRequests.get(second.id)!;
+    newest.createdAt = new Date('2026-03-01T00:00:00Z');
+    newest.preferredMaterial = 'Use nylon if available';
+    const expected = {
+      ...second,
+      createdAt: newest.createdAt.toISOString(),
+      updatedAt: newest.updatedAt.toISOString(),
+      preferredMaterial: newest.preferredMaterial,
+      status: 'UNDER_REVIEW',
+    };
+
+    await administrator.agent
+      .get(adminBase)
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200, {
+        data: [expected, first],
+        pagination: { page: 1, limit: 20, total: 2 },
+      });
+    await administrator.agent.get(`${adminBase}?page=2&limit=1`).expect(200, {
+      data: [first],
+      pagination: { page: 2, limit: 1, total: 2 },
+    });
+    await administrator.agent
+      .get(`${adminBase}?status=UNDER_REVIEW`)
+      .expect(200, {
+        data: [expected],
+        pagination: { page: 1, limit: 20, total: 1 },
+      });
+    await administrator.agent.get(`${adminBase}?status=QUOTED`).expect(200, {
+      data: [],
+      pagination: { page: 1, limit: 20, total: 0 },
+    });
+    for (const query of [
+      'status=DRAFT',
+      'status=SUBMITTED&status=QUOTED',
+      'limit=101',
+      'page=0',
+    ]) {
+      await administrator.agent.get(`${adminBase}?${query}`).expect(400);
+    }
+    await administrator.agent
+      .get(`${adminBase}/${second.id}`)
+      .expect(200, expected);
+    await administrator.agent
+      .get(expected.attachments[0].contentUrl)
+      .expect(200);
+    await administrator.agent.get(`${adminBase}/${randomUUID()}`).expect(404);
+    await administrator.agent.get(`${adminBase}/invalid`).expect(404);
+  });
+
+  it('enforces verified roles, session-bound CSRF, and resubmission ownership', async () => {
+    const customer = await login();
+    const foreign = await login(other);
+    const administrator = await login(admin);
+    const {
+      body: { id },
+    } = await withPng(upload(customer.agent, customer.token)).expect(201);
+    const guest = request.agent(app.getHttpServer());
+    const guestToken = (await guest.get(csrfPath).expect(200)).body.csrfToken;
+    await guest.get(adminBase).expect(401);
+    await guest.get(`${adminBase}/${id}`).expect(401);
+    await guest
+      .patch(`${adminBase}/${id}`)
+      .set('X-CSRF-Token', guestToken)
+      .send({ status: 'UNDER_REVIEW' })
+      .expect(401);
+    await guest
+      .patch(`${base}/${id}`)
+      .set('X-CSRF-Token', guestToken)
+      .field('status', 'SUBMITTED')
+      .expect(401);
+    await customer.agent.get(adminBase).expect(403);
+    await customer.agent.get(`${adminBase}/${id}`).expect(403);
+    await review(customer, id, { status: 'UNDER_REVIEW' }).expect(403);
+
+    const csrfRejected = expect.objectContaining({
+      code: 'CSRF_TOKEN_INVALID',
+    });
+    const { body: adminError } = await administrator.agent
+      .patch(`${adminBase}/${id}`)
+      .send({ status: 'UNDER_REVIEW' })
+      .expect(403);
+    expect(adminError.error).toEqual(csrfRejected);
+    const { body: customerError } = await customer.agent
+      .patch(`${base}/${id}`)
+      .set('X-CSRF-Token', foreign.token)
+      .field('status', 'SUBMITTED')
+      .expect(403);
+    expect(customerError.error).toEqual(csrfRejected);
+
+    await resubmit(foreign, id).expect(404);
+    await askForInfo(administrator, id);
+    await resubmit(foreign, id).expect(404);
+    await resubmit(administrator, id).expect(403);
+    await resubmit(customer, randomUUID()).expect(404);
+    await customer.agent
+      .get(`${base}/${id}`)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.status).toBe('NEEDS_INFO');
+      });
+  });
+
+  it('starts review, requires the matching note or reason, and rejects invalid transitions', async () => {
+    const customer = await login();
+    const administrator = await login(admin);
+    const {
+      body: { id },
+    } = await withPng(upload(customer.agent, customer.token)).expect(201);
+
+    await review(administrator, randomUUID(), {
+      status: 'UNDER_REVIEW',
+    }).expect(404);
+    await review(administrator, id, {
+      status: 'NEEDS_INFO',
+      reviewNote: 'Please include the width.',
+    }).expect(409);
+    await review(administrator, id, {
+      status: 'REJECTED',
+      rejectionReason: 'Original part unavailable.',
+    }).expect(409);
+    await resubmit(customer, id).expect(409);
+    const started = (
+      await review(administrator, id, { status: 'UNDER_REVIEW' }).expect(200)
+    ).body;
+    expect(started).toMatchObject({
+      status: 'UNDER_REVIEW',
+      reviewNote: null,
+      rejectionReason: null,
+      quoteId: null,
+    });
+    expect(started.updatedAt).not.toBe(started.createdAt);
+    expect(lockRequest).toHaveBeenLastCalledWith(expect.any(Map), {
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    await review(administrator, id, { status: 'UNDER_REVIEW' }).expect(409);
+    for (const body of [
+      {},
+      [],
+      { status: 'QUOTED' },
+      { status: 'SUBMITTED' },
+      { status: 'NEEDS_INFO' },
+      { status: 'NEEDS_INFO', reviewNote: '   \t ' },
+      { status: 'NEEDS_INFO', reviewNote: 'x'.repeat(2001) },
+      {
+        status: 'NEEDS_INFO',
+        reviewNote: 'Width',
+        rejectionReason: 'Invalid shape',
+      },
+      { status: 'REJECTED' },
+      { status: 'REJECTED', rejectionReason: 'no' },
+      {
+        status: 'REJECTED',
+        rejectionReason: 'Invalid shape',
+        quoteId: randomUUID(),
+      },
+      { status: 'UNDER_REVIEW', reviewNote: 'Extra review field' },
+    ])
+      await review(administrator, id, body).expect(400);
+
+    const rejected = (
+      await review(administrator, id, {
+        status: 'REJECTED',
+        rejectionReason: 'Cannot reproduce this part.',
+      }).expect(200)
+    ).body;
+    expect(rejected).toMatchObject({
+      status: 'REJECTED',
+      rejectionReason: 'Cannot reproduce this part.',
+      quoteId: null,
+    });
+    await review(administrator, id, { status: 'UNDER_REVIEW' }).expect(409);
+    await resubmit(customer, id).expect(409);
+  });
+
+  it('resubmits edited fields and multiple removals while keeping preferences and remaining attachments', async () => {
+    const customer = await login();
+    const administrator = await login(admin);
+    const original = (
+      await withPng(
+        withPng(
+          withPng(
+            upload(customer.agent, customer.token, {
+              ...fields,
+              preferredMaterial: 'TPU',
+              preferredColor: 'MULTICOLOR',
+              measurementsJson: '{"lengthMm":45}',
+            }),
+          ),
+        ),
+      ).expect(201)
+    ).body;
+    await askForInfo(administrator, original.id);
+    const [first, second, kept] = original.attachments;
+    const result = (
+      await resubmit(customer, original.id)
+        .field('title', 'Revised title')
+        .field('description', 'Revised description with additional detail.')
+        .field('quantity', '4')
+        .field('measurementsJson', '{"widthMm":22,"notes":"At the base"}')
+        .field('removeAttachmentIds', first.id)
+        .field('removeAttachmentIds', second.id)
+        .attach('photos', webp, {
+          filename: 'replacement.webp',
+          contentType: 'image/webp',
+        })
+        .expect(200)
+    ).body;
+
+    expect(result).toMatchObject({
+      id: original.id,
+      status: 'SUBMITTED',
+      title: 'Revised title',
+      description: 'Revised description with additional detail.',
+      quantity: 4,
+      preferredMaterial: 'TPU',
+      preferredColor: 'MULTICOLOR',
+      measurements: { widthMm: 22, notes: 'At the base' },
+      reviewNote: 'Please include the width.',
+    });
+    expect(result.attachments).toHaveLength(2);
+    expect(result.attachments).toContainEqual(kept);
+    const added = result.attachments.find(
+      ({ id }: { id: string }) => id !== kept.id,
+    );
+    expect(added).toMatchObject({
+      mimeType: 'image/webp',
+      fileName: 'replacement.webp',
+    });
+    await customer.agent
+      .get(added.contentUrl)
+      .expect(200)
+      .expect(({ body }) => expect(body).toEqual(webp));
+    await administrator.agent.get(kept.contentUrl).expect(200);
+    await customer.agent.get(first.contentUrl).expect(404);
+    await administrator.agent.get(second.contentUrl).expect(404);
+    expect(await readdir(directory)).toHaveLength(2);
+    await review(administrator, original.id, { status: 'UNDER_REVIEW' }).expect(
+      200,
+    );
+  });
+
+  it('preserves legacy preferences, blank or omitted measurements, and untouched photos', async () => {
+    const customer = await login();
+    const administrator = await login(admin);
+    const original = (
+      await withPng(
+        upload(customer.agent, customer.token, {
+          ...fields,
+          measurementsJson: '{"heightMm":9}',
+        }),
+      ).expect(201)
+    ).body;
+    const preferences = {
+      preferredMaterial: 'Bamboo composite',
+      preferredColor: 'Dark brown',
+    };
+    Object.assign(storedRequests.get(original.id)!, preferences);
+    for (const measurements of [undefined, '   ']) {
+      await askForInfo(administrator, original.id);
+      const patch = resubmit(customer, original.id);
+      if (measurements !== undefined)
+        patch.field('measurementsJson', measurements);
+      await patch.expect(200).expect(({ body }) => {
+        expect(body).toMatchObject({
+          ...preferences,
+          measurements: { heightMm: 9 },
+          attachments: original.attachments,
+        });
+      });
+    }
+    expect(await readdir(directory)).toHaveLength(1);
+  });
+
+  it('rejects invalid resubmission data, removal IDs, preferences, and images without modifying the request', async () => {
+    const customer = await login();
+    const administrator = await login(admin);
+    const foreign = await login(other);
+    const original = (
+      await withPng(upload(customer.agent, customer.token)).expect(201)
+    ).body;
+    const unrelated = (
+      await withPng(upload(foreign.agent, foreign.token)).expect(201)
+    ).body;
+    const attachment = original.attachments[0];
+    await askForInfo(administrator, original.id);
+
+    await customer.agent
+      .patch(`${base}/${original.id}`)
+      .set('X-CSRF-Token', customer.token)
+      .send({ status: 'SUBMITTED' })
+      .expect(415);
+    for (const [field, value] of [
+      ['title', 'ab'],
+      ['description', 'short'],
+      ['quantity', '101'],
+      ['measurementsJson', '{"widthMm":0}'],
+      ['preferredMaterial', 'PLA'],
+      ['preferredMaterial', 'Wood'],
+      ['preferredColor', 'BLACK'],
+      ['preferredColor', 'purple'],
+      ['customerId', other.id],
+      ['role', 'ADMIN'],
+      ['type', 'FROM_IMAGE'],
+      ['status', 'QUOTED'],
+      ['removeAttachmentIds', 'not-a-uuid'],
+      ['removeAttachmentIds', JSON.stringify([attachment.id])],
+      ['removeAttachmentIds[]', attachment.id],
+      ['removeAttachmentIds', unrelated.attachments[0].id],
+    ])
+      await resubmit(customer, original.id).field(field, value).expect(400);
+    await customer.agent
+      .patch(`${base}/${original.id}`)
+      .set('X-CSRF-Token', customer.token)
+      .field('title', 'Missing status')
+      .expect(400);
+    await resubmit(customer, original.id)
+      .field('removeAttachmentIds', attachment.id)
+      .field('removeAttachmentIds', attachment.id.toUpperCase())
+      .expect(400);
+    await resubmit(customer, original.id)
+      .field('removeAttachmentIds', attachment.id)
+      .expect(400);
+    await resubmit(customer, original.id)
+      .attach('photos', Buffer.from('fake'), {
+        filename: 'fake.png',
+        contentType: 'image/png',
+      })
+      .expect(415);
+    await resubmit(customer, original.id)
+      .attach('photos', Buffer.alloc(MAX_PHOTO_BYTES + 1), {
+        filename: 'large.png',
+        contentType: 'image/png',
+      })
+      .expect(413);
+    await customer.agent
+      .get(`${base}/${original.id}`)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          status: 'NEEDS_INFO',
+          attachments: original.attachments,
+        });
+      });
+    expect(await readdir(directory)).toHaveLength(2);
+  });
+
+  it('limits the final photo count and accepts replacing all five photos with the complete edit form', async () => {
+    const customer = await login();
+    const administrator = await login(admin);
+    const create = upload(customer.agent, customer.token);
+    for (let index = 0; index < 5; index++) withPng(create);
+    const { body } = await create.expect(201);
+    await askForInfo(administrator, body.id);
+    await withPng(resubmit(customer, body.id)).expect(400);
+    const excessive = resubmit(customer, body.id);
+    for (let index = 0; index < 6; index++) withPng(excessive);
+    await excessive.expect(400);
+
+    const replace = resubmit(customer, body.id)
+      .field('title', 'Updated replacement')
+      .field('description', 'Here are the updated measurements.')
+      .field('quantity', '1')
+      .field('measurementsJson', '{}');
+    for (const { id } of body.attachments)
+      withPng(replace.field('removeAttachmentIds', id));
+    await replace.expect(200).expect(({ body: result }) => {
+      expect(result.attachments).toHaveLength(5);
+      expect(result.attachments).not.toEqual(body.attachments);
+    });
+    expect(await readdir(directory)).toHaveLength(5);
+  });
+
+  it('serializes competing reviews and resubmissions so stale writes fail', async () => {
+    const customer = await login();
+    const administrator = await login(admin);
+    const original = (
+      await withPng(upload(customer.agent, customer.token)).expect(201)
+    ).body;
+    const starts = await Promise.all([
+      review(administrator, original.id, { status: 'UNDER_REVIEW' }),
+      review(administrator, original.id, { status: 'UNDER_REVIEW' }),
+    ]);
+    expect(starts.map(({ status }) => status).sort()).toEqual([200, 409]);
+    await review(administrator, original.id, {
+      status: 'NEEDS_INFO',
+      reviewNote: 'Missing width.',
+    }).expect(200);
+    const retries = await Promise.all([
+      withPng(resubmit(customer, original.id)),
+      withPng(resubmit(customer, original.id)),
+    ]);
+    expect(retries.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(retries.find(({ status }) => status === 409)?.body.error.code).toBe(
+      'INVALID_STATE',
+    );
+    expect(lockRequest).toHaveBeenLastCalledWith(expect.any(Map), {
+      where: { id: original.id, customerId: owner.id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(storedRequests.get(original.id)!.attachments).toHaveLength(2);
+    expect(await readdir(directory)).toHaveLength(2);
+  });
+
+  it('compensates for resubmission storage and database failures while preserving the original files', async () => {
+    const customer = await login();
+    const administrator = await login(admin);
+    const original = (
+      await withPng(upload(customer.agent, customer.token)).expect(201)
+    ).body;
+    await askForInfo(administrator, original.id);
+    const before = await readdir(directory);
+    const photo = original.attachments[0];
+    const write = storage.write.bind(storage);
+    vi.spyOn(storage, 'write')
+      .mockImplementationOnce(write)
+      .mockRejectedValueOnce(new Error('fixture disk failure'));
+    await withPng(
+      withPng(
+        resubmit(customer, original.id).field('removeAttachmentIds', photo.id),
+      ),
+    ).expect(500);
+    expect(await readdir(directory)).toEqual(before);
+
+    updateRequest.mockImplementationOnce(() => {
+      throw new Error('fixture failure after attachment writes');
+    });
+    await withPng(
+      resubmit(customer, original.id).field('removeAttachmentIds', photo.id),
+    ).expect(500);
+    expect(await readdir(directory)).toEqual(before);
+    await customer.agent.get(photo.contentUrl).expect(200);
+    await customer.agent
+      .get(`${base}/${original.id}`)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          status: 'NEEDS_INFO',
+          attachments: original.attachments,
+        });
+      });
+  });
+
+  it('keeps new files referenced after a lost resubmission commit acknowledgement', async () => {
+    const customer = await login();
+    const administrator = await login(admin);
+    const original = (
+      await withPng(upload(customer.agent, customer.token)).expect(201)
+    ).body;
+    await askForInfo(administrator, original.id);
+    const commit = dataSource.transaction.getMockImplementation()!;
+    dataSource.transaction.mockImplementationOnce(async (work) => {
+      await commit(work);
+      throw new Error('fixture connection loss after commit');
+    });
+    await withPng(
+      resubmit(customer, original.id).field(
+        'removeAttachmentIds',
+        original.attachments[0].id,
+      ),
+    ).expect(500);
+    const result = (
+      await customer.agent.get(`${base}/${original.id}`).expect(200)
+    ).body;
+    expect(result.status).toBe('SUBMITTED');
+    expect(result.attachments).toHaveLength(1);
+    await customer.agent.get(result.attachments[0].contentUrl).expect(200);
+    await customer.agent.get(original.attachments[0].contentUrl).expect(404);
   });
 
   it('cleans up stored photos when metadata persistence fails', async () => {
