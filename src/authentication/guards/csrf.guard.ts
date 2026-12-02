@@ -40,12 +40,12 @@ export class CsrfGuard implements CanActivate {
     return true;
   }
 
-  /** Local/dev only bypass. Never allowed when NODE_ENV=production. */
   private isCsrfDisabledForLocalDev(): boolean {
     const disabled =
       process.env.CSRF_DISABLED === 'true' || process.env.CSRF_DISABLED === '1';
     if (!disabled) return false;
-    if (process.env.NODE_ENV === 'production') return false;
+    const env = process.env.NODE_ENV;
+    if (env !== 'development' && env !== 'test') return false;
 
     if (!CsrfGuard.warned) {
       CsrfGuard.warned = true;

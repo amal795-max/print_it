@@ -78,6 +78,7 @@ describe('HTTP API v1 Auth', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     vi.stubEnv('SESSION_NAME', 'sid');
+    vi.stubEnv('CSRF_DISABLED', undefined);
     users.create.mockResolvedValue({ ...publicUser, passwordHash: 'hidden' });
     users.findByEmailWithPassword.mockResolvedValue({
       ...publicUser,
@@ -203,6 +204,52 @@ describe('HTTP API v1 Auth', () => {
       expect(operation).not.toHaveBeenCalled();
     expect(sendMail).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['development', 'true'],
+    ['development', '1'],
+    ['test', 'true'],
+    ['test', '1'],
+  ])(
+    'allows a tokenless write in %s with CSRF_DISABLED=%s',
+    async (env, flag) => {
+      vi.stubEnv('NODE_ENV', env);
+      vi.stubEnv('CSRF_DISABLED', flag);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/register')
+        .send(registration)
+        .expect(201, { user: publicUser });
+      expect(users.create).toHaveBeenCalledExactlyOnceWith(registration);
+    },
+  );
+
+  it.each([
+    ['production', 'true'],
+    ['staging', '1'],
+    [undefined, 'true'],
+    ['preview', '1'],
+    ['development', 'false'],
+    ['test', undefined],
+  ])(
+    'requires a session token in %s with CSRF_DISABLED=%s',
+    async (env, flag) => {
+      vi.stubEnv('NODE_ENV', env);
+      vi.stubEnv('CSRF_DISABLED', flag);
+
+      const agent = request.agent(app.getHttpServer());
+      const { body } = await bootstrap(agent);
+      const register = () =>
+        agent.post('/api/v1/auth/register').send(registration);
+
+      await register().expect(403, csrfError);
+      expect(users.create).not.toHaveBeenCalled();
+      await register().set('X-CSRF-Token', body.csrfToken).expect(201, {
+        user: publicUser,
+      });
+      expect(users.create).toHaveBeenCalledExactlyOnceWith(registration);
+    },
+  );
 
   it('registers a customer and returns structured validation errors without invoking the service', async () => {
     const agent = request.agent(app.getHttpServer());
