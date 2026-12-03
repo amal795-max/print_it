@@ -1,6 +1,7 @@
 import {
   CallHandler,
   ExecutionContext,
+  HttpException,
   Injectable,
   Logger,
   NestInterceptor,
@@ -18,8 +19,17 @@ export class LoggingInterceptor implements NestInterceptor {
     const startedAt = Date.now();
 
     return next.handle().pipe(
-      tap(() => {
-        this.logger.log(`${method} ${url} — ${Date.now() - startedAt}ms`);
+      tap({
+        next: () => {
+          this.logger.log(`${method} ${url} — ${Date.now() - startedAt}ms`);
+        },
+        error: (error: unknown) => {
+          const status =
+            error instanceof HttpException ? error.getStatus() : 500;
+          this.logger.warn(
+            `${method} ${url} — ${Date.now() - startedAt}ms → ${status}`,
+          );
+        },
       }),
     );
   }

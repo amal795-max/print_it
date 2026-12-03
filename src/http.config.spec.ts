@@ -58,13 +58,20 @@ const sendMail = vi.fn();
 const genericAck = {
   message: 'If the account is eligible, a verification code will be sent.',
 };
-const csrfError = {
-  error: {
-    code: 'CSRF_TOKEN_INVALID',
-    message: 'Missing or invalid CSRF token',
-    details: {},
-  },
-};
+function expectCsrfRejected(body: unknown) {
+  expect(body).toEqual({
+    error: {
+      code: 'CSRF_TOKEN_INVALID',
+      message: 'Missing or invalid CSRF token',
+      details: {
+        hasSession: expect.any(Boolean),
+        hasSessionToken: expect.any(Boolean),
+        hasCsrfHeader: expect.any(Boolean),
+        hint: expect.any(String),
+      },
+    },
+  });
+}
 const csrfPath = '/api/v1/auth/csrf-token';
 
 describe('HTTP API v1 Auth', () => {
@@ -180,26 +187,39 @@ describe('HTTP API v1 Auth', () => {
       'login',
       'logout',
     ]) {
-      await agent
+      const { body } = await agent
         .post('/api/v1/auth/' + path)
         .send(registration)
-        .expect(403, csrfError);
+        .expect(403);
+      expectCsrfRejected(body);
     }
-    await agent
-      .post('/api/v1/auth/register')
-      .set('X-CSRF-Token', 'invalid')
-      .send(registration)
-      .expect(403, csrfError);
-    await agent
-      .post('/api/v1/auth/register')
-      .set('X-CSRF-Token', csrfToken)
-      .send(registration)
-      .expect(403, csrfError);
-    await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .set('X-CSRF-Token', csrfToken)
-      .send(registration)
-      .expect(403, csrfError);
+    expectCsrfRejected(
+      (
+        await agent
+          .post('/api/v1/auth/register')
+          .set('X-CSRF-Token', 'invalid')
+          .send(registration)
+          .expect(403)
+      ).body,
+    );
+    expectCsrfRejected(
+      (
+        await agent
+          .post('/api/v1/auth/register')
+          .set('X-CSRF-Token', csrfToken)
+          .send(registration)
+          .expect(403)
+      ).body,
+    );
+    expectCsrfRejected(
+      (
+        await request(app.getHttpServer())
+          .post('/api/v1/auth/register')
+          .set('X-CSRF-Token', csrfToken)
+          .send(registration)
+          .expect(403)
+      ).body,
+    );
     for (const operation of Object.values(users))
       expect(operation).not.toHaveBeenCalled();
     expect(sendMail).not.toHaveBeenCalled();
@@ -242,7 +262,7 @@ describe('HTTP API v1 Auth', () => {
       const register = () =>
         agent.post('/api/v1/auth/register').send(registration);
 
-      await register().expect(403, csrfError);
+      expectCsrfRejected((await register().expect(403)).body);
       expect(users.create).not.toHaveBeenCalled();
       await register().set('X-CSRF-Token', body.csrfToken).expect(201, {
         user: publicUser,
@@ -306,10 +326,14 @@ describe('HTTP API v1 Auth', () => {
     expect(login.headers['set-cookie'][0].split(';')[0]).not.toBe(
       initial.headers['set-cookie'][0].split(';')[0],
     );
-    await agent
-      .post('/api/v1/auth/logout')
-      .set('X-CSRF-Token', token)
-      .expect(403, csrfError);
+    expectCsrfRejected(
+      (
+        await agent
+          .post('/api/v1/auth/logout')
+          .set('X-CSRF-Token', token)
+          .expect(403)
+      ).body,
+    );
     await agent
       .get('/api/v1/auth/me')
       .expect(200, { ...publicUser, isVerified: true });

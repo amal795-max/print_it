@@ -24,6 +24,9 @@ export class CsrfGuard implements CanActivate {
 
     const expected = request.session?.csrfToken;
     const token = request.get('X-CSRF-Token');
+    const hasSession = Boolean(request.session?.id);
+    const hasSessionToken = Boolean(expected);
+    const hasHeader = Boolean(token);
     if (
       !expected ||
       !token ||
@@ -35,6 +38,18 @@ export class CsrfGuard implements CanActivate {
       throw new ForbiddenException({
         code: 'CSRF_TOKEN_INVALID',
         message: 'Missing or invalid CSRF token',
+        details: {
+          hasSession,
+          hasSessionToken,
+          hasCsrfHeader: hasHeader,
+          hint: !hasSession
+            ? 'Call GET /auth/csrf-token with credentials first so the sid cookie is set'
+            : !hasHeader
+              ? 'Send X-CSRF-Token header from GET /auth/csrf-token'
+              : !hasSessionToken
+                ? 'Session has no csrfToken; fetch GET /auth/csrf-token again'
+                : 'Header token does not match the session token; refetch after login/session change',
+        },
       });
     }
     return true;

@@ -282,16 +282,27 @@ describe('Quotes HTTP API', () => {
 
   it('rejects missing, stale, and cross-session CSRF tokens before writes', async () => {
     const { agent, initialToken } = await login(admin);
-    const error = {
-      error: {
-        code: 'CSRF_TOKEN_INVALID',
-        message: 'Missing or invalid CSRF token',
-        details: {},
-      },
-    };
-    await agent.post(issuePath(requestId)).send(input).expect(403, error);
-    await issue({ agent, token: initialToken }).expect(403, error);
-    await issue({ agent, token: (await bootstrap()).token }).expect(403, error);
+    const assertCsrf = (body: unknown) =>
+      expect(body).toEqual({
+        error: {
+          code: 'CSRF_TOKEN_INVALID',
+          message: 'Missing or invalid CSRF token',
+          details: {
+            hasSession: expect.any(Boolean),
+            hasSessionToken: expect.any(Boolean),
+            hasCsrfHeader: expect.any(Boolean),
+            hint: expect.any(String),
+          },
+        },
+      });
+    assertCsrf(
+      (await agent.post(issuePath(requestId)).send(input).expect(403)).body,
+    );
+    assertCsrf((await issue({ agent, token: initialToken }).expect(403)).body);
+    assertCsrf(
+      (await issue({ agent, token: (await bootstrap()).token }).expect(403))
+        .body,
+    );
     expect(dataSource.transaction).not.toHaveBeenCalled();
   });
 
@@ -801,6 +812,7 @@ describe('Quotes HTTP API', () => {
     );
     expect(response.body.components.schemas.Order).toBeDefined();
     expect(response.body.paths['/orders']).toEqual({
+      post: expect.objectContaining({ operationId: 'createCatalogOrder' }),
       get: expect.objectContaining({ operationId: 'listMyOrders' }),
     });
   });
