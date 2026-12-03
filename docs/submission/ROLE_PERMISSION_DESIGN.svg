@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1130" viewBox="0 0 1480 1130" role="img" aria-labelledby="title desc">
+  <title id="title">Print It roles and permission design</title>
+  <desc id="desc">The request guard pipeline and exact public, customer, administrator, ownership, CSRF, and demo-mode permissions implemented by the backend.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 z" fill="#334155"/></marker>
+    <filter id="shadow"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-opacity="0.13"/></filter>
+    <style>
+      .bg{fill:#f8fafc}.panel{fill:#fff;stroke:#cbd5e1;stroke-width:2}.stage{fill:#f1f5f9;stroke:#475569;stroke-width:2}.public{fill:#ecfeff;stroke:#0891b2;stroke-width:2}.customer{fill:#eff6ff;stroke:#2563eb;stroke-width:2}.admin{fill:#f5f3ff;stroke:#7c3aed;stroke-width:2}.owner{fill:#ecfdf5;stroke:#059669;stroke-width:2}.demo{fill:#fffbeb;stroke:#d97706;stroke-width:2;stroke-dasharray:7 5}.deny{fill:#fff1f2;stroke:#e11d48;stroke-width:2}.title{font:700 28px Inter,Arial,sans-serif;fill:#0f172a}.h{font:700 17px Inter,Arial,sans-serif;fill:#0f172a}.t{font:14px Inter,Arial,sans-serif;fill:#334155}.small{font:12px Inter,Arial,sans-serif;fill:#475569}.route{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;fill:#1e293b}.line{fill:none;stroke:#334155;stroke-width:2;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect class="bg" width="1480" height="1130"/>
+  <text class="title" x="45" y="48">Print It — implemented role and permission design</text>
+  <text class="t" x="45" y="74">Controller guards and service ownership checks · API paths under /api/v1 except /media/{key}</text>
+
+  <rect class="panel" x="35" y="100" width="1410" height="220" rx="14" filter="url(#shadow)"/>
+  <text class="h" x="58" y="130">Request authorization pipeline</text>
+  <rect class="stage" x="58" y="155" width="190" height="105" rx="10"/>
+  <text class="h" x="78" y="185">1 · Throttling</text><text class="small" x="78" y="210">Global 100/minute</text><text class="small" x="78" y="230">Auth overrides per route</text>
+  <rect class="stage" x="286" y="155" width="215" height="105" rx="10"/>
+  <text class="h" x="306" y="185">2 · Global CSRF</text><text class="small" x="306" y="210">POST / PATCH / DELETE</text><text class="small" x="306" y="230">timing-safe session token</text>
+  <rect class="stage" x="539" y="155" width="215" height="105" rx="10"/>
+  <text class="h" x="559" y="185">3 · AuthGuard</text><text class="small" x="559" y="210">Session user required</text><text class="small" x="559" y="230">isVerified must be true</text>
+  <rect class="stage" x="792" y="155" width="215" height="105" rx="10"/>
+  <text class="h" x="812" y="185">4 · RolesGuard</text><text class="small" x="812" y="210">CUSTOMER / ADMIN</text><text class="small" x="812" y="230">controller or handler metadata</text>
+  <rect class="owner" x="1045" y="155" width="215" height="105" rx="10"/>
+  <text class="h" x="1065" y="185">5 · Service checks</text><text class="small" x="1065" y="210">Ownership + state</text><text class="small" x="1065" y="230">SQL filters / locks</text>
+  <rect class="deny" x="1290" y="155" width="125" height="105" rx="10"/>
+  <text class="h" x="1310" y="185">Failure</text><text class="small" x="1310" y="210">401 / 403</text><text class="small" x="1310" y="230">404 / 409</text>
+  <path class="line" d="M248 208 H286"/><path class="line" d="M501 208 H539"/><path class="line" d="M754 208 H792"/><path class="line" d="M1007 208 H1045"/><path class="line" d="M1260 208 H1290"/>
+  <text class="small" x="59" y="293">Safe methods skip CSRF. CSRF_DISABLED=true or 1 bypasses unsafe-method checks only in development or test.</text>
+
+  <rect class="public" x="35" y="350" width="440" height="300" rx="14" filter="url(#shadow)"/>
+  <text class="h" x="58" y="382">Public / no authenticated session required</text>
+  <text class="route" x="58" y="414">GET  /auth/csrf-token</text>
+  <text class="route" x="58" y="439">POST /auth/register *</text>
+  <text class="route" x="58" y="464">POST /auth/verify-otp *</text>
+  <text class="route" x="58" y="489">POST /auth/resend-otp *</text>
+  <text class="route" x="58" y="514">POST /auth/login *</text>
+  <text class="route" x="58" y="539">GET  /categories · active list</text>
+  <text class="route" x="58" y="564">GET  /categories/{id}</text>
+  <text class="route" x="58" y="589">GET  /media/{key} · published Product images</text>
+  <text class="small" x="58" y="612">* Public writes still require the matching CSRF token.</text>
+  <text class="small" x="58" y="634">Registration always creates an unverified CUSTOMER.</text>
+
+  <rect class="customer" x="510" y="350" width="450" height="610" rx="14" filter="url(#shadow)"/>
+  <text class="h" x="533" y="382">Verified CUSTOMER session</text>
+  <text class="route" x="533" y="414">GET  /auth/me</text>
+  <text class="route" x="533" y="439">POST /auth/logout *</text>
+  <line x1="533" y1="454" x2="930" y2="454" stroke="#bfdbfe"/>
+  <text class="route" x="533" y="479">POST /custom-requests *</text>
+  <text class="route" x="533" y="504">GET  /custom-requests</text>
+  <text class="route" x="533" y="529">GET  /custom-requests/{id}</text>
+  <text class="route" x="533" y="554">PATCH /custom-requests/{id} *</text>
+  <text class="small" x="553" y="578">Own rows only; resubmit only from NEEDS_INFO.</text>
+  <text class="route" x="533" y="608">GET  /custom-requests/{id}/attachments/...</text>
+  <text class="small" x="553" y="632">Owner or ADMIN; inaccessible IDs return 404.</text>
+  <line x1="533" y1="648" x2="930" y2="648" stroke="#bfdbfe"/>
+  <text class="route" x="533" y="675">GET  /quotes/{id}</text>
+  <text class="route" x="533" y="700">GET  /quotes/{id}/shipping-preview</text>
+  <text class="route" x="533" y="725">PATCH /quotes/{id} *</text>
+  <text class="small" x="553" y="749">Owning customer only; SENT/unexpired/state checks.</text>
+  <text class="route" x="533" y="779">GET  /orders</text>
+  <text class="route" x="533" y="804">GET  /orders/{id}</text>
+  <text class="route" x="533" y="829">GET  /orders/{id}/payment-attempts</text>
+  <text class="route" x="533" y="854">POST /orders/{id}/payment-attempts *</text>
+  <text class="small" x="553" y="878">Own order only; idempotency and payable-state checks.</text>
+  <rect class="demo" x="533" y="895" width="395" height="45" rx="8"/>
+  <text class="small" x="550" y="922">Payment POST also requires explicit dev/test mock mode.</text>
+
+  <rect class="admin" x="995" y="350" width="450" height="721" rx="14" filter="url(#shadow)"/>
+  <text class="h" x="1018" y="382">Verified ADMIN session</text>
+  <text class="route" x="1018" y="414">GET  /auth/me</text>
+  <text class="route" x="1018" y="439">POST /auth/logout *</text>
+  <text class="route" x="1018" y="464">GET  /admin/users</text>
+  <line x1="1018" y1="480" x2="1415" y2="480" stroke="#ddd6fe"/>
+  <text class="route" x="1018" y="507">GET /admin/categories · POST /admin/categories *</text>
+  <text class="route" x="1018" y="532">PATCH  /admin/categories/{id} *</text>
+  <text class="route" x="1018" y="557">DELETE /categories/{id} *</text>
+  <line x1="1018" y1="573" x2="1415" y2="573" stroke="#ddd6fe"/>
+  <text class="route" x="1018" y="600">GET   /admin/custom-requests</text>
+  <text class="route" x="1018" y="625">GET   /admin/custom-requests/{id}</text>
+  <text class="route" x="1018" y="650">PATCH /admin/custom-requests/{id} *</text>
+  <text class="route" x="1018" y="675">POST  /admin/custom-requests/{id}/quotes *</text>
+  <text class="small" x="1038" y="699">Review and quote state transitions enforced in services.</text>
+  <text class="route" x="1018" y="729">GET /custom-requests/{id}/attachments/...</text>
+  <text class="small" x="1038" y="753">Admin may stream any matching request attachment.</text>
+  <rect class="deny" x="1018" y="773" width="397" height="32" rx="7"/>
+  <text class="small" x="1035" y="794">Admin is not permitted customer quote/order/payment routes.</text>
+  <line x1="1018" y1="823" x2="1415" y2="823" stroke="#ddd6fe"/>
+  <text class="h" x="1018" y="847">Catalog management</text>
+  <text class="route" x="1018" y="870">GET /admin/products · POST /admin/products *</text>
+  <text class="route" x="1018" y="893">GET / PATCH* /admin/products/{id}</text>
+  <text class="route" x="1018" y="916">POST /admin/products/{id}/variants *</text>
+  <text class="route" x="1018" y="939">PATCH / DELETE /admin/variants/{id} *</text>
+  <text class="route" x="1018" y="962">POST /admin/products/{id}/images *</text>
+  <text class="route" x="1018" y="985">DELETE /admin/products/{id}/images/{imageId} *</text>
+  <text class="route" x="1018" y="1008">GET /media/{key} · draft image preview</text>
+  <text class="small" x="1018" y="1033">Draft media is visible only to verified administrators.</text>
+  <text class="small" x="1018" y="1052">Unpublish before removing the final image or active Variant.</text>
+
+  <rect class="owner" x="35" y="680" width="440" height="280" rx="14" filter="url(#shadow)"/>
+  <text class="h" x="58" y="712">Ownership and information isolation</text>
+  <text class="small" x="58" y="743">• Custom request list/detail/resubmit filters customer_id.</text>
+  <text class="small" x="58" y="770">• Attachment query includes owner unless caller is ADMIN.</text>
+  <text class="small" x="58" y="797">• Quote access joins to the owning custom request.</text>
+  <text class="small" x="58" y="824">• Orders and attempts filter both order ID and customer ID.</text>
+  <text class="small" x="58" y="851">• Foreign or malformed protected IDs become 404 where defined.</text>
+  <text class="small" x="58" y="878">• Locks + transactions protect competing state transitions.</text>
+  <text class="small" x="58" y="905">• Internal estimated costs and idempotency keys are omitted</text>
+  <text class="small" x="72" y="925">from customer responses.</text>
+
+  <rect class="panel" x="35" y="980" width="925" height="91" rx="14"/>
+  <text class="h" x="58" y="1010">Legend</text>
+  <text class="small" x="58" y="1034">* = unsafe route requiring a session-bound CSRF token unless the development/test override is enabled.</text>
+  <text class="small" x="58" y="1054">Authenticated routes require a verified session. Ownership and workflow checks apply where specified.</text>
+
+  <text class="small" x="45" y="1106">Source: controllers, AuthGuard, RolesGuard, CsrfGuard, and service checks reviewed 2026-12-03.</text>
+</svg>

@@ -78,6 +78,7 @@ describe('HTTP API v1 Auth', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     vi.stubEnv('SESSION_NAME', 'sid');
+    vi.stubEnv('CSRF_DISABLED', undefined);
     users.create.mockResolvedValue({ ...publicUser, passwordHash: 'hidden' });
     users.findByEmailWithPassword.mockResolvedValue({
       ...publicUser,
@@ -203,6 +204,52 @@ describe('HTTP API v1 Auth', () => {
       expect(operation).not.toHaveBeenCalled();
     expect(sendMail).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['development', 'true'],
+    ['development', '1'],
+    ['test', 'true'],
+    ['test', '1'],
+  ])(
+    'allows a tokenless write in %s with CSRF_DISABLED=%s',
+    async (env, flag) => {
+      vi.stubEnv('NODE_ENV', env);
+      vi.stubEnv('CSRF_DISABLED', flag);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/register')
+        .send(registration)
+        .expect(201, { user: publicUser });
+      expect(users.create).toHaveBeenCalledExactlyOnceWith(registration);
+    },
+  );
+
+  it.each([
+    ['production', 'true'],
+    ['staging', '1'],
+    [undefined, 'true'],
+    ['preview', '1'],
+    ['development', 'false'],
+    ['test', undefined],
+  ])(
+    'requires a session token in %s with CSRF_DISABLED=%s',
+    async (env, flag) => {
+      vi.stubEnv('NODE_ENV', env);
+      vi.stubEnv('CSRF_DISABLED', flag);
+
+      const agent = request.agent(app.getHttpServer());
+      const { body } = await bootstrap(agent);
+      const register = () =>
+        agent.post('/api/v1/auth/register').send(registration);
+
+      await register().expect(403, csrfError);
+      expect(users.create).not.toHaveBeenCalled();
+      await register().set('X-CSRF-Token', body.csrfToken).expect(201, {
+        user: publicUser,
+      });
+      expect(users.create).toHaveBeenCalledExactlyOnceWith(registration);
+    },
+  );
 
   it('registers a customer and returns structured validation errors without invoking the service', async () => {
     const agent = request.agent(app.getHttpServer());
@@ -426,6 +473,7 @@ describe('HTTP API v1 Auth', () => {
     await agent.get('/api/v1/docs').expect(404);
     const { body } = await agent.get('/api/docs-json').expect(200);
     expect(body.servers).toEqual([expect.objectContaining({ url: '/api/v1' })]);
+    expect(body.paths['/media/{key}'].servers).toEqual([{ url: '/' }]);
     expect(
       Object.fromEntries(
         Object.entries(body.paths).map(([path, operations]) => [
@@ -453,10 +501,13 @@ describe('HTTP API v1 Auth', () => {
       '/auth/logout': ['post'],
       '/auth/me': ['get'],
       '/admin/users': ['get'],
+      '/admin/categories': ['get', 'post'],
+      '/admin/categories/{id}': ['patch'],
       '/admin/products': ['get', 'post'],
       '/admin/products/{id}': ['get', 'patch'],
       '/admin/products/{id}/variants': ['post'],
       '/admin/variants/{id}': ['patch', 'delete'],
+      '/media/{key}': ['get'],
       '/admin/products/{id}/images': ['post'],
       '/admin/products/{id}/images/{imageId}': ['delete'],
       '/categories': ['get', 'post'],

@@ -14,6 +14,7 @@ import type {
   AdminProductResponse,
   AdminProductVariantResponse,
 } from './admin-product.types.js';
+import type { AdminProductsPageDto } from './dto/admin-products-page.dto.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update.product.dto.js';
 import { Product } from './entities/product.entity.js';
@@ -55,7 +56,7 @@ export class ProductsService {
       categoryId,
       title,
       description: dto.description.trim(),
-      isActive: dto.isActive ?? false,
+      isActive: false,
     });
 
     const saved = await this.productRepository.save(product);
@@ -118,17 +119,29 @@ export class ProductsService {
     return this.toAdminProduct(product);
   }
 
-  async findAll(): Promise<AdminProductResponse[]> {
-    const products = await this.productRepository.find({
+  async findAll({ page, limit }: AdminProductsPageDto) {
+    const [products, total] = await this.productRepository.findAndCount({
+      // Page over products before loading their one-to-many relations.
+      relationLoadStrategy: 'query',
       relations: { variants: true, images: true },
       order: {
         createdAt: 'DESC',
-        variants: { createdAt: 'ASC' },
-        images: { sortOrder: 'ASC' },
+        id: 'ASC',
       },
+      skip: (page - 1) * limit,
+      take: limit,
     });
 
-    return products.map((product) => this.toAdminProduct(product));
+    return {
+      data: products.map((product) => {
+        product.variants?.sort(
+          (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+        );
+        product.images?.sort((a, b) => a.sortOrder - b.sortOrder);
+        return this.toAdminProduct(product);
+      }),
+      pagination: { page, limit, total: total.toFixed(2) },
+    };
   }
 
   private async getProductEntity(id: string): Promise<Product> {

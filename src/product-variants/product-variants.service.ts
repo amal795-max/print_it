@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { Not, QueryFailedError, Repository } from 'typeorm';
 import {
   ProductVariant,
   type FulfillmentMode,
@@ -52,8 +52,13 @@ export class ProductVariantsService {
       stockQuantity,
       estimatedProductionDays: dto.estimatedProductionDays ?? null,
     });
-    await this.ensureSkuAvailable(sku);
-    await this.ensureSpecsAvailable(product.id, material, color);
+    await this.ensureSkuAvailable(this.variantRepository, sku);
+    await this.ensureSpecsAvailable(
+      this.variantRepository,
+      product.id,
+      material,
+      color,
+    );
 
     const estimatedProductionDays =
       dto.fulfillmentMode === 'IN_STOCK'
@@ -92,12 +97,24 @@ export class ProductVariantsService {
       throw new BadRequestException('At least one field is required');
     }
 
-    const variant = await this.getVariantEntity(id);
-    const product = await this.getProductEntity(variant.productId);
+    const result = await this.withProductLock(
+      id,
+      (variants, product, variant) =>
+        this.updateVariant(variants, product, variant, dto),
+    );
+    this.logger.log(`Updated variant: ${result.id}`);
+    return result;
+  }
 
+  private async updateVariant(
+    variants: Repository<ProductVariant>,
+    product: Product,
+    variant: ProductVariant,
+    dto: UpdateProductVariantDto,
+  ): Promise<AdminProductVariantResponse> {
     if (dto.sku !== undefined) {
       const sku = dto.sku.trim();
-      await this.ensureSkuAvailable(sku, variant.id);
+      await this.ensureSkuAvailable(variants, sku, variant.id);
       variant.sku = sku;
     }
 
@@ -109,6 +126,7 @@ export class ProductVariantsService {
     }
     if (dto.material !== undefined || dto.color !== undefined) {
       await this.ensureSpecsAvailable(
+        variants,
         variant.productId,
         variant.material,
         variant.color,
@@ -131,10 +149,6 @@ export class ProductVariantsService {
     if (dto.unitCost !== undefined) {
       variant.unitCost = dto.unitCost;
     }
-    if (dto.isActive !== undefined) {
-      variant.isActive = dto.isActive;
-    }
-
     if (variant.fulfillmentMode === 'IN_STOCK') {
       variant.estimatedProductionDays = null;
     }
@@ -144,11 +158,15 @@ export class ProductVariantsService {
       stockQuantity: variant.stockQuantity,
       estimatedProductionDays: variant.estimatedProductionDays,
     });
+    if (dto.isActive === false) {
+      await this.assertCanRemoveActiveVariant(variants, product, variant);
+    }
+    if (dto.isActive !== undefined) {
+      variant.isActive = dto.isActive;
+    }
 
     variant.updatedAt = new Date();
-    const saved = await this.variantRepository.save(variant);
-    this.logger.log(`Updated variant: ${saved.id}`);
-
+    const saved = await variants.save(variant);
     return this.toAdminVariant(saved, product.isActive);
   }
 
@@ -156,11 +174,11 @@ export class ProductVariantsService {
    * Deletes a variant. Fails with 409 when referenced by order items.
    */
   async remove(id: string): Promise<void> {
-    const variant = await this.getVariantEntity(id);
-
     try {
-      await this.variantRepository.remove(variant);
-      this.logger.log(`Deleted variant: ${id}`);
+      await this.withProductLock(id, async (variants, product, variant) => {
+        await this.assertCanRemoveActiveVariant(variants, product, variant);
+        await variants.remove(variant);
+      });
     } catch (error) {
       if (this.isForeignKeyViolation(error)) {
         throw new ConflictException(
@@ -169,6 +187,7 @@ export class ProductVariantsService {
       }
       throw error;
     }
+    this.logger.log(`Deleted variant: ${id}`);
   }
 
   toAdminVariant(
@@ -206,8 +225,56 @@ export class ProductVariantsService {
     return product;
   }
 
-  private async getVariantEntity(id: string): Promise<ProductVariant> {
-    const variant = await this.variantRepository.findOne({ where: { id } });
+  private async withProductLock<T>(
+    id: string,
+    mutate: (
+      variants: Repository<ProductVariant>,
+      product: Product,
+      variant: ProductVariant,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.variantRepository.manager.transaction(
+      'READ COMMITTED',
+      async (manager) => {
+        const variants = manager.getRepository(ProductVariant);
+        const { productId } = await this.getVariantEntity(variants, id);
+        const product = await manager.findOne(Product, {
+          where: { id: productId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!product) throw new NotFoundException('Product not found');
+
+        // Another mutation may have changed or deleted this variant while the lock was pending.
+        const variant = await this.getVariantEntity(variants, id);
+        return mutate(variants, product, variant);
+      },
+    );
+  }
+
+  private async assertCanRemoveActiveVariant(
+    variants: Repository<ProductVariant>,
+    product: Product,
+    variant: ProductVariant,
+  ): Promise<void> {
+    if (!product.isActive || !variant.isActive) return;
+
+    const hasOtherActiveVariant = await variants.existsBy({
+      productId: product.id,
+      isActive: true,
+      id: Not(variant.id),
+    });
+    if (!hasOtherActiveVariant) {
+      throw new ConflictException(
+        'Cannot remove the last active variant of a published product. Unpublish the product first.',
+      );
+    }
+  }
+
+  private async getVariantEntity(
+    variants: Repository<ProductVariant>,
+    id: string,
+  ): Promise<ProductVariant> {
+    const variant = await variants.findOne({ where: { id } });
     if (!variant) {
       throw new NotFoundException('Variant not found');
     }
@@ -215,10 +282,11 @@ export class ProductVariantsService {
   }
 
   private async ensureSkuAvailable(
+    variants: Repository<ProductVariant>,
     sku: string,
     excludeVariantId?: string,
   ): Promise<void> {
-    const existingSku = await this.variantRepository.findOne({
+    const existingSku = await variants.findOne({
       where: { sku },
     });
     if (existingSku && existingSku.id !== excludeVariantId) {
@@ -227,12 +295,13 @@ export class ProductVariantsService {
   }
 
   private async ensureSpecsAvailable(
+    variants: Repository<ProductVariant>,
     productId: string,
     material: string,
     color: string,
     excludeVariantId?: string,
   ): Promise<void> {
-    const existingSpecs = await this.variantRepository
+    const existingSpecs = await variants
       .createQueryBuilder('variant')
       .where('variant.product_id = :productId', { productId })
       .andWhere('lower(btrim(variant.material)) = lower(btrim(:material))', {
@@ -282,8 +351,6 @@ export class ProductVariantsService {
       code?: string;
       driverError?: { code?: string };
     };
-    return (
-      withCode.code === '23503' || withCode.driverError?.code === '23503'
-    );
+    return withCode.code === '23503' || withCode.driverError?.code === '23503';
   }
 }

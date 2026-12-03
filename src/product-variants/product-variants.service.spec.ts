@@ -3,9 +3,10 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { Not, QueryFailedError } from 'typeorm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProductVariant } from './product-variant.entity.js';
-import type { Product } from '../products/entities/product.entity.js';
+import { Product } from '../products/entities/product.entity.js';
+import { ProductVariant } from './product-variant.entity.js';
 import { ProductVariantsService } from './product-variants.service.js';
 
 describe('ProductVariantsService', () => {
@@ -18,7 +19,9 @@ describe('ProductVariantsService', () => {
     save: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
     remove: ReturnType<typeof vi.fn>;
+    existsBy: ReturnType<typeof vi.fn>;
     createQueryBuilder: ReturnType<typeof vi.fn>;
+    manager: { transaction: ReturnType<typeof vi.fn> };
   };
 
   const savedProduct = {
@@ -55,7 +58,16 @@ describe('ProductVariantsService', () => {
       save: vi.fn().mockResolvedValue(savedVariant),
       findOne: vi.fn().mockResolvedValue(null),
       remove: vi.fn().mockResolvedValue(undefined),
+      existsBy: vi.fn().mockResolvedValue(false),
       createQueryBuilder: vi.fn().mockReturnValue(specsQuery),
+      manager: {
+        transaction: vi.fn(async (_isolation, work) =>
+          work({
+            getRepository: () => variantRepository,
+            findOne: productRepository.findOne,
+          }),
+        ),
+      },
     };
     service = new ProductVariantsService(
       productRepository as never,
@@ -158,11 +170,133 @@ describe('ProductVariantsService', () => {
     expect(result.fulfillmentMode).toBe('IN_STOCK');
   });
 
-  it('deletes a variant', async () => {
+  function mutateActiveVariant(operation: 'delete' | 'deactivate') {
+    return operation === 'delete'
+      ? service.remove(savedVariant.id)
+      : service.update(savedVariant.id, { isActive: false });
+  }
+
+  it.each(['delete', 'deactivate'] as const)(
+    'rejects %s of the final active variant of a published product',
+    async (operation) => {
+      productRepository.findOne.mockResolvedValue({
+        id: savedProduct.id,
+        isActive: true,
+      });
+      variantRepository.findOne.mockResolvedValue(savedVariant);
+
+      await expect(mutateActiveVariant(operation)).rejects.toMatchObject({
+        status: 409,
+        message:
+          'Cannot remove the last active variant of a published product. Unpublish the product first.',
+      });
+      expect(variantRepository.manager.transaction).toHaveBeenCalledWith(
+        'READ COMMITTED',
+        expect.any(Function),
+      );
+      expect(productRepository.findOne).toHaveBeenCalledWith(Product, {
+        where: { id: savedProduct.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(variantRepository.existsBy).toHaveBeenCalledWith({
+        productId: savedProduct.id,
+        isActive: true,
+        id: Not(savedVariant.id),
+      });
+      expect(variantRepository.remove).not.toHaveBeenCalled();
+      expect(variantRepository.save).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['delete', 'deactivate'] as const)(
+    'allows %s when another active variant remains',
+    async (operation) => {
+      productRepository.findOne.mockResolvedValue({
+        id: savedProduct.id,
+        isActive: true,
+      });
+      variantRepository.findOne.mockResolvedValue(
+        Object.assign(new ProductVariant(), savedVariant),
+      );
+      variantRepository.existsBy.mockResolvedValue(true);
+
+      await mutateActiveVariant(operation);
+
+      if (operation === 'delete') {
+        expect(variantRepository.remove).toHaveBeenCalledWith(savedVariant);
+      } else {
+        expect(variantRepository.save).toHaveBeenCalledWith(
+          expect.objectContaining({ isActive: false }),
+        );
+      }
+    },
+  );
+
+  it.each(['delete', 'deactivate'] as const)(
+    'allows %s of the final active variant of a draft product',
+    async (operation) => {
+      variantRepository.findOne.mockResolvedValue(
+        Object.assign(new ProductVariant(), savedVariant),
+      );
+
+      await mutateActiveVariant(operation);
+
+      expect(variantRepository.existsBy).not.toHaveBeenCalled();
+      if (operation === 'delete') {
+        expect(variantRepository.remove).toHaveBeenCalledWith(savedVariant);
+      } else {
+        expect(variantRepository.save).toHaveBeenCalledWith(
+          expect.objectContaining({ isActive: false }),
+        );
+      }
+    },
+  );
+
+  it('allows deleting an inactive variant of a published product', async () => {
+    productRepository.findOne.mockResolvedValue({
+      id: savedProduct.id,
+      isActive: true,
+    });
+    const inactive = Object.assign(new ProductVariant(), savedVariant, {
+      isActive: false,
+    });
+    variantRepository.findOne.mockResolvedValue(inactive);
+
+    await service.remove(inactive.id);
+
+    expect(variantRepository.existsBy).not.toHaveBeenCalled();
+    expect(variantRepository.remove).toHaveBeenCalledWith(inactive);
+  });
+
+  it('preserves the order-reference conflict when deletion is otherwise allowed', async () => {
+    productRepository.findOne.mockResolvedValue({
+      id: savedProduct.id,
+      isActive: true,
+    });
     variantRepository.findOne.mockResolvedValue(savedVariant);
+    variantRepository.existsBy.mockResolvedValue(true);
+    variantRepository.remove.mockRejectedValue(
+      new QueryFailedError(
+        'DELETE',
+        [savedVariant.id],
+        Object.assign(new Error('Foreign key violation'), { code: '23503' }),
+      ),
+    );
 
-    await service.remove(savedVariant.id);
+    await expect(service.remove(savedVariant.id)).rejects.toMatchObject({
+      status: 409,
+      message: 'Variant is referenced by existing orders and cannot be deleted',
+    });
+  });
 
-    expect(variantRepository.remove).toHaveBeenCalledWith(savedVariant);
+  it('re-reads the variant after acquiring the product lock', async () => {
+    variantRepository.findOne
+      .mockResolvedValueOnce(savedVariant)
+      .mockResolvedValueOnce(null);
+
+    await expect(
+      service.update(savedVariant.id, { isActive: false }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(variantRepository.save).not.toHaveBeenCalled();
   });
 });

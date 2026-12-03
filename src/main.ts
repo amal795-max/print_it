@@ -27,4 +27,4 @@ async function bootstrap() {
   console.log(`Swagger Docs available at: http://localhost:${port}/api/docs`);
 }
 
-bootstrap();
+void bootstrap();

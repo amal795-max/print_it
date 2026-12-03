@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  RequestMethod,
   ValidationPipe,
   VersioningType,
   type INestApplication,
@@ -49,7 +50,9 @@ export async function configureHttp(
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
   });
-  app.setGlobalPrefix('api');
+  app.setGlobalPrefix('api', {
+    exclude: [{ path: 'media/:key', method: RequestMethod.GET }],
+  });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalGuards(new CsrfGuard());
@@ -70,6 +73,8 @@ export async function configureHttp(
   const swaggerFile = new URL('../swagger.yaml', import.meta.url);
   const document = parse(await readFile(swaggerFile, 'utf8')) as OpenAPIObject;
   const adminCatalogPaths = new Set([
+    '/admin/categories',
+    '/admin/categories/{id}',
     '/admin/products',
     '/admin/products/{id}',
     '/admin/products/{id}/variants',
@@ -95,6 +100,7 @@ export async function configureHttp(
       ([path]) =>
         path.startsWith('/auth/') ||
         path.startsWith('/categories') ||
+        path === '/media/{key}' ||
         path === '/admin/users' ||
         adminCatalogPaths.has(path) ||
         customManufacturingPaths.has(path),

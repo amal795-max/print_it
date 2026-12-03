@@ -28,9 +28,10 @@ describe('ProductsService', () => {
     toAdminImage: ReturnType<typeof vi.fn>;
   };
 
-  const savedProduct = {
+  const savedProduct: Product = {
     id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
     categoryId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    category: null,
     title: 'Replacement washer handle',
     description: 'Durable 3D-printed replacement handle',
     isActive: false,
@@ -38,7 +39,7 @@ describe('ProductsService', () => {
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     variants: [],
     images: [],
-  } as Product;
+  };
 
   const savedVariant = {
     id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
@@ -105,7 +106,7 @@ describe('ProductsService', () => {
     );
   });
 
-  it('creates an unpublished product', async () => {
+  it('creates an unpublished product even when the legacy active flag is true', async () => {
     productRepository.findOne
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(savedProduct);
@@ -114,13 +115,18 @@ describe('ProductsService', () => {
       categoryId: savedProduct.categoryId!,
       title: 'Replacement washer handle',
       description: 'Durable 3D-printed replacement handle',
+      isActive: true,
     });
 
     expect(categoryRepository.findOne).toHaveBeenCalledWith({
       where: { id: savedProduct.categoryId },
     });
+    expect(productRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: false }),
+    );
     expect(result).toMatchObject({
       id: savedProduct.id,
+      isActive: false,
       images: [],
       variants: [],
       startingPrice: null,
@@ -187,19 +193,25 @@ describe('ProductsService', () => {
     expect(result.categoryId).toBeNull();
   });
 
-  it('rejects publishing without an image and active variant', async () => {
-    productRepository.findOne
-      .mockResolvedValueOnce(savedProduct)
-      .mockResolvedValueOnce({
-        ...savedProduct,
-        variants: [],
-        images: [],
-      });
+  it.each([
+    { images: [], variants: [savedVariant] },
+    {
+      images: [{ id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' }],
+      variants: [{ isActive: false }],
+    },
+  ])(
+    'rejects publishing when either prerequisite is missing',
+    async (relations) => {
+      productRepository.findOne
+        .mockResolvedValueOnce(savedProduct)
+        .mockResolvedValueOnce(relations);
 
-    await expect(
-      service.updateProduct(savedProduct.id, { isActive: true }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-  });
+      await expect(
+        service.updateProduct(savedProduct.id, { isActive: true }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(productRepository.save).not.toHaveBeenCalled();
+    },
+  );
 
   it('includes variants and images in product details', async () => {
     productRepository.findOne.mockResolvedValue({

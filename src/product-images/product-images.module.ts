@@ -9,13 +9,14 @@ import {
 } from './product-image.storage.js';
 import { ProductImagesController } from './product-images.controller.js';
 import { ProductImagesService } from './product-images.service.js';
+import { ProductMediaController } from './product-media.controller.js';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Product, ProductImage]),
     AuthenticationModule,
   ],
-  controllers: [ProductImagesController],
+  controllers: [ProductImagesController, ProductMediaController],
   providers: [
     ProductImagesService,
     {
