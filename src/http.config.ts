@@ -5,9 +5,12 @@ import {
   VersioningType,
   type INestApplication,
 } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import type { ValidationError } from 'class-validator';
+import type { Request } from 'express';
 import { readFile } from 'node:fs/promises';
+import type { IncomingMessage } from 'node:http';
 import { parse } from 'yaml';
 import { CsrfGuard } from './authentication/guards/csrf.guard.js';
 import { GlobalExceptionFilter } from './common/global.exception.filter.js';
@@ -23,6 +26,18 @@ const validationCodes: Record<string, string> = {
   maxLength: 'MAX_LENGTH',
   bcryptPasswordLength: 'INVALID_FORMAT',
 };
+
+const favoriteProductPath = /^\/api\/v1\/favorites\/products\/[^/]+\/?$/i;
+
+function parseBodyFor(mediaType: string) {
+  return (incoming: IncomingMessage) => {
+    const request = incoming as Request;
+    const isFavoriteWrite =
+      (request.method === 'PUT' || request.method === 'DELETE') &&
+      favoriteProductPath.test(request.path);
+    return !isFavoriteWrite && Boolean(request.is(mediaType));
+  };
+}
 
 function validationFields(
   errors: ValidationError[],
@@ -50,6 +65,19 @@ export async function configureHttp(
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
   });
+  if (app.getHttpAdapter().getType() === 'express') {
+    // Favorites writes reject bodies after the guards, even if a body is malformed.
+    // Keep Nest's standard parsers for routes that accept these media types.
+    const expressApp = app as NestExpressApplication;
+    expressApp.useBodyParser('json', {
+      type: parseBodyFor('application/json'),
+    });
+    expressApp.useBodyParser('urlencoded', {
+      extended: true,
+      type: parseBodyFor('application/x-www-form-urlencoded'),
+    });
+  }
+
   app.setGlobalPrefix('api', {
     exclude: [{ path: 'media/:key', method: RequestMethod.GET }],
   });
@@ -100,6 +128,8 @@ export async function configureHttp(
       ([path]) =>
         path.startsWith('/auth/') ||
         path.startsWith('/categories') ||
+        path === '/favorites' ||
+        path === '/favorites/products/{productId}' ||
         path === '/media/{key}' ||
         path === '/admin/users' ||
         adminCatalogPaths.has(path) ||

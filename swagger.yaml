@@ -4,7 +4,7 @@ info:
   description: |
     RESTful API for a 3D-printing platform for small parts and household replacement components.
     The served reference covers implemented Auth, Catalog categories, Admin Catalog products/variants/images,
-    admin user-list, Custom Requests, Quotes, customer order retrieval, and demo-only mock payment routes.
+    admin user-list, Favorites, Custom Requests, Quotes, customer order retrieval, and demo-only mock payment routes.
     The canonical target contract is maintained in docs/api/openapi.yaml.
   version: 1.0.0
   contact:
@@ -21,6 +21,8 @@ tags:
     description: Profile management for customers and administrators
   - name: Catalog
     description: Product categories and catalog browsing
+  - name: Favorites
+    description: Saved active catalog products for verified sessions
   - name: Admin - Catalog
     description: Administrator catalog product management
   - name: Custom Requests
@@ -221,6 +223,132 @@ components:
         sortOrder:
           type: integer
           minimum: 0
+
+    ProductVariant:
+      type: object
+      required:
+        - id
+        - productId
+        - sku
+        - material
+        - color
+        - price
+        - currency
+        - isActive
+        - fulfillmentMode
+        - stockQuantity
+        - isAvailable
+      properties:
+        id:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+        sku:
+          type: string
+          example: KNOB-PETG-BLK
+        material:
+          type: string
+          example: PETG
+        color:
+          type: string
+          example: أسود
+        currency:
+          type: string
+          enum:
+            - SYP
+          example: SYP
+        isActive:
+          type: boolean
+        fulfillmentMode:
+          type: string
+          enum:
+            - IN_STOCK
+            - MADE_TO_ORDER
+          description: Ready inventory or print-on-demand, configured per variant.
+        stockQuantity:
+          type: integer
+          minimum: 0
+          description: Ready stock quantity for IN_STOCK; 0 for MADE_TO_ORDER. No stock reservation on checkout.
+        estimatedProductionDays:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Required for MADE_TO_ORDER, null for IN_STOCK.
+        isAvailable:
+          type: boolean
+          description: "Server-derived: isActive AND product.isActive AND (MADE_TO_ORDER OR stockQuantity > 0)."
+        price:
+          type: string
+          example: "700.00"
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          description: SYP, fixed decimal string (two decimals); server-owned catalog price. Numeric in PostgreSQL.
+    Product:
+      type: object
+      required:
+        - id
+        - categoryId
+        - title
+        - description
+        - isActive
+        - images
+        - variants
+        - startingPrice
+      properties:
+        id:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+          example: مقبض غسالة بديل
+        description:
+          type: string
+        isActive:
+          type: boolean
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductImage"
+        variants:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductVariant"
+        startingPrice:
+          type: string
+          nullable: true
+          description: Minimum price of ACTIVE and AVAILABLE variants, computed by backend; not stored in products.
+          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
+          example: "150.00"
+    FavoriteProductList:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
+        pagination:
+          type: object
+          required:
+            - page
+            - limit
+            - total
+          properties:
+            page:
+              $ref: "#/components/schemas/Pagination/properties/page"
+            limit:
+              $ref: "#/components/schemas/Pagination/properties/limit"
+            total:
+              type: integer
+              minimum: 0
+              description: Number of active favorite products across all pages.
 
     AdminProductVariant:
       type: object
@@ -2247,6 +2375,155 @@ paths:
           description: Admin role or CSRF required
         '404':
           description: Category not found
+
+  /favorites:
+    get:
+      tags:
+        - Favorites
+      summary: List my favorite products
+      operationId: listFavoriteProducts
+      description: >
+        Available to verified CUSTOMER and ADMIN sessions. The session identifies the owner.
+        Results include active products, ordered by favorite creation time descending and product UUID
+        ascending. Inactive products stay saved and reappear on reactivation. The total counts all
+        active favorites before pagination. Empty lists and pages beyond the last result return 200
+        with an empty data array. Send page and limit at most once each. This read requires only the
+        session cookie.
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+            maximum: 9007199254740991
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Page of the session user's favorite products.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoriteProductList"
+        "400":
+          description: Invalid, repeated, or unexpected query parameter (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No authenticated session, including an expired session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The session user's email is unverified (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
+  /favorites/products/{productId}:
+    parameters:
+      - name: productId
+        in: path
+        required: true
+        description: Catalog product UUID.
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags:
+        - Favorites
+      summary: Add a product to my favorites
+      operationId: addFavoriteProduct
+      description: >
+        Available to verified CUSTOMER and ADMIN sessions. The session identifies the owner.
+        Repeated or concurrent successful PUTs for an active product keep a single row for the
+        owner and preserve the original creation time. Send no request body or query parameters.
+        CSRF validation runs before session authentication. Fetch a fresh token after login.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        "204":
+          description: The active product is saved, including when it was already saved. No response body.
+        "400":
+          description: Invalid product UUID, unexpected request body, or unexpected query parameter
+            (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: CSRF validation passed but there is no authenticated session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Missing or invalid session-bound CSRF token (CSRF_TOKEN_INVALID), or unverified email
+            (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The product does not exist or is inactive (NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
+    delete:
+      tags:
+        - Favorites
+      summary: Remove a product from my favorites
+      operationId: removeFavoriteProduct
+      description: >
+        Available to verified CUSTOMER and ADMIN sessions. The session identifies the owner.
+        An inactive or already absent favorite returns 204, including when the product is missing.
+        Send no request body or query parameters. CSRF validation runs before session authentication.
+        Fetch a fresh token after login.
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        "204":
+          description: The product is absent from the session user's favorites. No response body.
+        "400":
+          description: Invalid product UUID, unexpected request body, or unexpected query parameter
+            (VALIDATION_ERROR).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: CSRF validation passed but there is no authenticated session (UNAUTHORIZED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Missing or invalid session-bound CSRF token (CSRF_TOKEN_INVALID), or unverified email
+            (FORBIDDEN).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/AuthRateLimited"
 
   /custom-requests:
     post:

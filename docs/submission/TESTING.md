@@ -2,40 +2,42 @@
 
 ## Automated suite organization
 
-The default Vitest run discovered 34 spec files. Tests live beside the implementation they exercise. The separate `test/` directory contains a legacy e2e file.
+Unit and HTTP tests live beside the implementation they exercise. The PostgreSQL E2E suite lives in `test/` and runs with a separate Vitest configuration.
 
 | Test layer | Locations | Actual scope |
 | --- | --- | --- |
 | Unit/DTO/controller | `src/**/*.spec.ts` | DTO validation/transforms, controller delegation, guards, authentication/OTP, money and workflow services |
-| HTTP-oriented | `src/http.config.spec.ts`, `src/catalog/catalog.http.spec.ts`, `src/custom-requests/custom-requests.http.spec.ts`, `src/quotes/quotes.http.spec.ts`, `src/orders/orders-payments.http.spec.ts` | Nest HTTP with Supertest. Includes session rotation, CSRF environment scoping, CORS, role and ownership checks, Catalog list pagination and Category compatibility, image upload and retrieval, structured null validation, and served Swagger. |
+| HTTP-oriented | `src/http.config.spec.ts` and feature HTTP specs | Nest HTTP with Supertest and service or repository doubles. Covers session and CSRF behavior, role and ownership checks, structured validation, request flows, and served Swagger. Favorites HTTP tests also compare the live Swagger document with the checked-in JSON. |
 | Storage | `src/custom-requests/attachment-storage.spec.ts`, `src/product-images/product-image.storage.spec.ts` | Temporary files, path and symlink rejection, and attachment length checks. |
 | Database-related/offline | `src/users/user.entity.spec.ts`, `src/database/*.spec.ts`, service specs | TypeORM metadata, generated SQL, ordered migration SQL, constraints/relations, transaction and locking behavior through mocks/offline data sources |
-| Legacy e2e | `test/app.e2e-spec.ts` via `vitest.config.e2e.ts` | Boots the full `AppModule` and expects `GET /` to return the removed Nest starter response |
+| PostgreSQL E2E | `test/favorites.e2e-spec.ts` via `vitest.config.e2e.ts` | Applies the TypeORM migrations to an empty database, starts the full Nest application, and exercises authenticated Favorites requests and database persistence. |
 
-## Commands and verified results
+## PostgreSQL E2E
 
-Local results after the Catalog compatibility fixes, recorded on 2026-12-03.
+Start a fresh local PostgreSQL 16 container using the same test-only credentials as CI. Wait until `pg_isready` succeeds before running the suite.
 
-| Command | Result |
-| --- | --- |
-| `npm test` | **PASS** — 316 tests across 34 files |
-| `npm run build` | **PASS** |
-| `npx tsc --noEmit` | **PASS** |
-| `npm run lint` | **PASS** with 32 existing warnings |
-| `git diff --check` | **PASS** |
-| OpenAPI 3.0 validation | **PASS** for both YAML files and the exported runtime JSON |
+```bash
+docker run --rm --detach --name print-it-postgres-e2e \
+  --publish 127.0.0.1:55439:5432 \
+  --env POSTGRES_DB=print_it_e2e \
+  --env POSTGRES_USER=print_it_e2e \
+  --env POSTGRES_PASSWORD=print_it_e2e_local \
+  postgres:16
+docker exec print-it-postgres-e2e pg_isready -h 127.0.0.1 -U print_it_e2e -d print_it_e2e
+PRINT_IT_E2E_PG_PORT=55439 npm run test:e2e
+docker stop print-it-postgres-e2e
+```
 
-The Catalog service regressions cover draft creation, publication prerequisites, last-Variant conflicts, allowed draft mutations, and order-reference protection. A separate disposable PostgreSQL 16 check exercised concurrent deletes, concurrent deactivations, and a mixed pair against a minimal fixture schema. In each pair one operation succeeded and the other returned `409`, leaving one active Variant. The fixture also exercised the order-reference conflict and allowed draft deactivation. Application migrations were not run.
+The suite requires an explicit loopback port and the test bootstrap database. It generates a uniquely named database from an empty template, applies migrations through TypeORM, and drops only the database it created. Each test uses fresh fixture users and products. The E2E runner and Nest test startup skip environment files.
 
-A disposable PostgreSQL 16 fixture also verified that each Product occupies one record per page even when it has multiple images and variants. It covered stable page order, child ordering, draft inclusion, and totals on pages beyond the results.
+The suite exercises the real login flow with bcrypt and seeded user records, the application's cookie session middleware and CSRF guard, the Favorites service, and real TypeORM repositories. It uses the memory session store. Scenarios cover anonymous access, unverified login, session rotation and CSRF, invalid input, customer and administrator ownership isolation, concurrent and repeated PUTs, idempotent DELETEs, visibility changes, stable pagination, and public product response fields.
 
-## What these results do not prove
+## Local verification commands
 
-- The default suite uses mocked or offline infrastructure. The separate PostgreSQL checks exercise Variant mutations and Product pagination against fixture tables. The full application with the migrated database, Redis, and SMTP remains unverified.
-- A simultaneous Product publish can race with a draft Variant mutation because the Product PATCH prerequisite check does not acquire the Product row lock before reading the Variant state.
-- `npm run test:e2e` was not run. It needs full `AppModule` infrastructure/configuration and still asserts the obsolete `GET /` starter endpoint, so it is not included in CI or presented as current coverage.
-- There is no browser/frontend, production object storage, payment provider, load, soak, or benchmark test here.
+- `npm test` runs the unit and HTTP tests.
+- `npm run lint`, `npx tsc --noEmit`, `npm run build`, and `git diff --check` cover code and build checks.
+- API documentation changes require OpenAPI 3.0 validation of both YAML documents and the exported runtime JSON.
 
-## Recommended live verification before production
+## Coverage limits
 
-Use disposable infrastructure and add current end-to-end scenarios for migration-up on empty PostgreSQL, Redis session persistence/expiry, SMTP delivery failures/timeouts, concurrent quote/payment writes across real connections, attachment persistence, and process restart behavior. Replace the legacy root-route e2e test with implemented `/api/v1` flows before enabling it in CI.
+Earlier Catalog fixture checks exercised Product pagination and Variant concurrency against minimal tables. The current E2E suite covers Favorites with all application migrations. Redis, SMTP and OTP delivery, file delivery, browser behavior, production infrastructure, and performance remain outside this E2E suite.

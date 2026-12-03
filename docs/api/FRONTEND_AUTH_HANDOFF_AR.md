@@ -90,6 +90,6 @@ The repository provides no seeded shared test account. Register a local developm
 
 ## Planned decisions / coordination
 
-- **Favorites:** Product favorites are outside the current canonical contract and have no implemented endpoints or database table.
+- **Favorites:** Verified CUSTOMER and ADMIN sessions can list, add, and remove their own favorites. PUT and DELETE require the session-bound CSRF token. [Frontend API handoff](API_HANDOFF.md)
 - **Custom quote → checkout:** current target flow is **Accept Quote → Order directly**; cart is initially intended for ready-made catalog products. UI/UX alignment remains pending.
 - Frontend team: please share your actual local and deployment **frontend Origin** for CORS/cookie verification.

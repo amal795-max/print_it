@@ -10,6 +10,7 @@ import { mailConfig } from './config/mail.config.js';
 import { CustomRequestsModule } from './custom-requests/custom-requests.module.js';
 import { foundationEntities } from './database/foundation-entities.js';
 import { CategoriesModule } from './catalog/categories/categories.module.js';
+import { FavoritesModule } from './catalog/favorites/favorites.module.js';
 import { QuotesModule } from './quotes/quotes.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
@@ -21,6 +22,7 @@ import { ProductsModule } from './products/products.module.js';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      ignoreEnvFile: process.env.NODE_ENV === 'test',
       envFilePath: ['.env'],
     }),
     ThrottlerModule.forRoot([
@@ -44,6 +46,7 @@ import { ProductsModule } from './products/products.module.js';
     AuthenticationModule,
     CustomRequestsModule,
     CategoriesModule,
+    FavoritesModule,
     QuotesModule,
     OrdersModule,
     PaymentsModule,

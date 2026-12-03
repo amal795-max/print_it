@@ -508,6 +508,8 @@ describe('HTTP API v1 Auth', () => {
       '/admin/products/{id}/variants': ['post'],
       '/admin/variants/{id}': ['patch', 'delete'],
       '/media/{key}': ['get'],
+      '/favorites': ['get'],
+      '/favorites/products/{productId}': ['put', 'delete'],
       '/admin/products/{id}/images': ['post'],
       '/admin/products/{id}/images/{imageId}': ['delete'],
       '/categories': ['get', 'post'],
