@@ -25,6 +25,6 @@ This index covers the Demo Day backend package reviewed on 2026-12-03 against `d
 
 ## Submission boundaries
 
-- Admin Catalog and catalog image retrieval are implemented. Public Product browsing, favorites, reviews, and additional order operations remain target work.
+- Admin Catalog, catalog image retrieval, and Favorites are implemented. Public Product browsing, reviews, and additional order operations remain target work.
 - The export was captured from `/api/docs-json` using the compiled `configureHttp` setup in an isolated Nest HTTP application. This serves the exact runtime Swagger source and path filter without booting the full infrastructure stack.
 - The evidence covers local checks and a disposable PostgreSQL variant-lock test. Hosted CI for `55f6030`, deployment, and full live-infrastructure operation remain unverified. See [TESTING.md](TESTING.md) and [CI_CD.md](CI_CD.md).

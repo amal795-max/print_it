@@ -190,6 +190,16 @@ export class ProductVariantsService {
     variant: ProductVariant,
     productIsActive: boolean,
   ): AdminProductVariantResponse {
+    return {
+      ...this.toPublicVariant(variant, productIsActive),
+      unitCost: variant.unitCost,
+    };
+  }
+
+  toPublicVariant(
+    variant: ProductVariant,
+    productIsActive: boolean,
+  ): Omit<AdminProductVariantResponse, 'unitCost'> {
     const isAvailable =
       variant.isActive &&
       productIsActive &&
@@ -203,7 +213,6 @@ export class ProductVariantsService {
       material: variant.material,
       color: variant.color,
       price: variant.price,
-      unitCost: variant.unitCost,
       currency: variant.currency,
       fulfillmentMode: variant.fulfillmentMode,
       stockQuantity: variant.stockQuantity,

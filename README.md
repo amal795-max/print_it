@@ -88,7 +88,7 @@ npm run build
 git diff --check
 ```
 
-`npm run test:e2e` is not part of CI: its legacy root-route expectation and live `AppModule` dependencies do not represent the current API. See [testing evidence](docs/submission/TESTING.md).
+`npm run test:e2e` exercises Favorites through the full Nest application and a disposable PostgreSQL 16 database. The suite applies migrations before running HTTP tests. GitHub Actions starts the service automatically. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
 
 ## Important boundaries
 
