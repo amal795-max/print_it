@@ -1735,12 +1735,16 @@ paths:
         '404':
           description: Variant not found
         '409':
-          description: SKU or material/color combination already in use
+          description: SKU or material/color combination already in use, or cannot deactivate the last active variant of a published product. Unpublish the product before deactivating its last active variant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       tags: [Admin - Catalog]
       summary: Delete product variant
       operationId: adminDeleteVariant
-      description: Fails with 409 when the variant is referenced by existing order items.
+      description: Unpublish the product before deleting its last active variant.
       security:
         - SessionCookie: []
           CsrfToken: []
@@ -1761,7 +1765,11 @@ paths:
         '404':
           description: Variant not found
         '409':
-          description: Variant is referenced by existing orders
+          description: Variant is referenced by existing orders, or cannot delete the last active variant of a published product.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /media/{key}:
     servers:
