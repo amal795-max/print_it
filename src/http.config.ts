@@ -94,12 +94,15 @@ export async function configureHttp(
     '/orders',
     '/orders/{id}',
     '/orders/{id}/payment-attempts',
+    '/admin/orders',
+    '/admin/orders/{id}',
   ]);
   document.paths = Object.fromEntries(
     Object.entries(document.paths).filter(
       ([path]) =>
         path.startsWith('/auth/') ||
         path.startsWith('/categories') ||
+        path.startsWith('/products') ||
         path === '/media/{key}' ||
         path === '/admin/users' ||
         adminCatalogPaths.has(path) ||

@@ -60,11 +60,6 @@ export class ProductVariantsService {
       color,
     );
 
-    const estimatedProductionDays =
-      dto.fulfillmentMode === 'IN_STOCK'
-        ? null
-        : (dto.estimatedProductionDays ?? null);
-
     const variant = this.variantRepository.create({
       productId: product.id,
       sku,
@@ -73,9 +68,9 @@ export class ProductVariantsService {
       price: dto.price,
       unitCost: dto.unitCost ?? null,
       currency: 'SYP',
-      fulfillmentMode: dto.fulfillmentMode,
+      fulfillmentMode: 'IN_STOCK',
       stockQuantity,
-      estimatedProductionDays,
+      estimatedProductionDays: null,
       isActive: dto.isActive ?? true,
       updatedAt: new Date(),
     });
@@ -149,6 +144,7 @@ export class ProductVariantsService {
     if (dto.unitCost !== undefined) {
       variant.unitCost = dto.unitCost;
     }
+    // Catalog variants are IN_STOCK only; clear lead-time when converting or keeping that mode.
     if (variant.fulfillmentMode === 'IN_STOCK') {
       variant.estimatedProductionDays = null;
     }
@@ -197,8 +193,8 @@ export class ProductVariantsService {
     const isAvailable =
       variant.isActive &&
       productIsActive &&
-      (variant.fulfillmentMode === 'MADE_TO_ORDER' ||
-        variant.stockQuantity > 0);
+      variant.fulfillmentMode === 'IN_STOCK' &&
+      variant.stockQuantity > 0;
 
     return {
       id: variant.id,
@@ -319,26 +315,14 @@ export class ProductVariantsService {
   }
 
   private assertFulfillmentState(state: FulfillmentState): void {
-    if (state.fulfillmentMode === 'IN_STOCK') {
-      if (state.estimatedProductionDays != null) {
-        throw new BadRequestException(
-          'estimatedProductionDays must be omitted or null for IN_STOCK',
-        );
-      }
-      return;
-    }
-
-    if (state.stockQuantity !== 0) {
+    if (state.fulfillmentMode !== 'IN_STOCK') {
       throw new BadRequestException(
-        'stockQuantity must be 0 for MADE_TO_ORDER',
+        'Only IN_STOCK fulfillment mode is supported for catalog variants',
       );
     }
-    if (
-      state.estimatedProductionDays == null ||
-      state.estimatedProductionDays < 1
-    ) {
+    if (state.estimatedProductionDays != null) {
       throw new BadRequestException(
-        'estimatedProductionDays is required for MADE_TO_ORDER',
+        'estimatedProductionDays must be omitted or null for IN_STOCK',
       );
     }
   }

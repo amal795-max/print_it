@@ -520,9 +520,13 @@ describe('HTTP API v1 Auth', () => {
       '/admin/custom-requests/{id}/quotes': ['post'],
       '/quotes/{id}': ['get', 'patch'],
       '/quotes/{id}/shipping-preview': ['get'],
-      '/orders': ['get'],
-      '/orders/{id}': ['get'],
+      '/orders': ['post', 'get'],
+      '/orders/{id}': ['get', 'patch'],
       '/orders/{id}/payment-attempts': ['get', 'post'],
+      '/admin/orders': ['get'],
+      '/admin/orders/{id}': ['get', 'patch'],
+      '/products': ['get'],
+      '/products/{id}': ['get'],
     });
 
     const at = (path: string) => body.paths['/auth/' + path].post;

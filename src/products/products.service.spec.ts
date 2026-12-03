@@ -17,6 +17,7 @@ describe('ProductsService', () => {
     save: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
     find: ReturnType<typeof vi.fn>;
+    findAndCount: ReturnType<typeof vi.fn>;
   };
   let categoryRepository: {
     findOne: ReturnType<typeof vi.fn>;
@@ -62,6 +63,7 @@ describe('ProductsService', () => {
       save: vi.fn().mockResolvedValue(savedProduct),
       findOne: vi.fn(),
       find: vi.fn(),
+      findAndCount: vi.fn(),
     };
     categoryRepository = {
       findOne: vi.fn().mockResolvedValue({
@@ -86,8 +88,8 @@ describe('ProductsService', () => {
         isAvailable:
           variant.isActive &&
           productIsActive &&
-          (variant.fulfillmentMode === 'MADE_TO_ORDER' ||
-            variant.stockQuantity > 0),
+          variant.fulfillmentMode === 'IN_STOCK' &&
+          variant.stockQuantity > 0,
       })),
     };
     productImagesService = {
@@ -238,5 +240,38 @@ describe('ProductsService', () => {
       altText: 'Handle',
     });
     expect(result.startingPrice).toBe('150.00');
+  });
+
+  it('lists only published products without unitCost on variants', async () => {
+    productRepository.findAndCount.mockResolvedValue([
+      [
+        {
+          ...savedProduct,
+          isActive: true,
+          variants: [savedVariant],
+          images: [],
+        },
+      ],
+      1,
+    ]);
+
+    const result = await service.listPublished({ page: 1, limit: 20 });
+
+    expect(productRepository.findAndCount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: [{ isActive: true }],
+      }),
+    );
+    expect(result.pagination).toEqual({ page: 1, limit: 20, total: '1.00' });
+    expect(result.data[0].variants[0]).not.toHaveProperty('unitCost');
+    expect(result.data[0].startingPrice).toBe('150.00');
+  });
+
+  it('hides unpublished products from the public get', async () => {
+    productRepository.findOne.mockResolvedValue(null);
+
+    await expect(service.getPublished(savedProduct.id)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 });

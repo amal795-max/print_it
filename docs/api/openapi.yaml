@@ -4,7 +4,7 @@ info:
   version: 1.4.0
   description: 'Print It — B2C Arabic-first web MVP. API base remains /api/v1 (this file version is the contract
     revision). Server-side sessions, session-bound CSRF tokens, and email OTP.
-    The current Auth implementation is documented at /api/docs. Catalog offers IN_STOCK or MADE_TO_ORDER variants,
+    The current Auth implementation is documented at /api/docs. Catalog variants are IN_STOCK only,
     browser-side cart, server-priced orders,
     atomic stock deduction on successful mock payment. One quote per custom request, valid 7 days; quote includes
     design/manufacturing in a SINGLE unit price and excludes delivery. Fixed delivery fee is added to Order once
@@ -2380,20 +2380,19 @@ components:
           type: string
           enum:
           - IN_STOCK
-          - MADE_TO_ORDER
-          description: Ready inventory or print-on-demand, configured per variant.
+          description: Catalog variants are IN_STOCK only.
         stockQuantity:
           type: integer
           minimum: 0
-          description: Ready stock quantity for IN_STOCK; 0 for MADE_TO_ORDER. No stock reservation on checkout.
+          description: Ready stock quantity. No stock reservation on checkout.
         estimatedProductionDays:
           type: integer
           minimum: 1
           nullable: true
-          description: Required for MADE_TO_ORDER, null for IN_STOCK.
+          description: Must be null for IN_STOCK catalog variants.
         isAvailable:
           type: boolean
-          description: 'Server-derived: isActive AND product.isActive AND (MADE_TO_ORDER OR stockQuantity > 0).'
+          description: 'Server-derived: isActive AND product.isActive AND stockQuantity > 0.'
         price:
           type: string
           example: '700.00'
@@ -2504,7 +2503,6 @@ components:
           type: string
           enum:
           - IN_STOCK
-          - MADE_TO_ORDER
         stockQuantity:
           type: integer
           minimum: 0
@@ -2513,6 +2511,7 @@ components:
           type: integer
           minimum: 1
           nullable: true
+          description: Must be omitted or null for IN_STOCK.
         price:
           type: string
           pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
@@ -2523,9 +2522,8 @@ components:
           description: Internal estimated cost per unit. ADMIN ONLY.
           pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
           example: '80.00'
-      description: 'Fulfillment is configured per variant. IN_STOCK: stockQuantity >= 0 and estimatedProductionDays
-        must be omitted/null. MADE_TO_ORDER: stockQuantity must be 0; estimatedProductionDays >= 1. Service validates
-        cross-field rules. unitCost is internal, never public.'
+      description: 'Catalog variants are IN_STOCK only. stockQuantity >= 0 and estimatedProductionDays must be
+        omitted/null. Service validates cross-field rules. unitCost is internal, never public.'
     UpdateVariantInput:
       type: object
       minProperties: 1
@@ -2549,7 +2547,6 @@ components:
           type: string
           enum:
           - IN_STOCK
-          - MADE_TO_ORDER
         stockQuantity:
           type: integer
           minimum: 0
@@ -2557,6 +2554,7 @@ components:
           type: integer
           minimum: 1
           nullable: true
+          description: Must be omitted or null for IN_STOCK.
         price:
           type: string
           pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$

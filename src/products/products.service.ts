@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import { Category } from '../catalog/categories/entities/category.entity.js';
 import { ProductImagesService } from '../product-images/product-images.service.js';
 import { ProductVariantsService } from '../product-variants/product-variants.service.js';
@@ -16,6 +16,7 @@ import type {
 } from './admin-product.types.js';
 import type { AdminProductsPageDto } from './dto/admin-products-page.dto.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
+import type { PublicProductsPageDto } from './dto/public-products-page.dto.js';
 import { UpdateProductDto } from './dto/update.product.dto.js';
 import { Product } from './entities/product.entity.js';
 
@@ -144,6 +145,61 @@ export class ProductsService {
     };
   }
 
+  /**
+   * Public catalog: active products only. No admin unitCost on variants.
+   */
+  async listPublished({
+    page,
+    limit,
+    categoryId,
+    search,
+  }: PublicProductsPageDto) {
+    const where: Record<string, unknown>[] = [];
+    const base: Record<string, unknown> = { isActive: true };
+    if (categoryId) base.categoryId = categoryId;
+
+    const term = search?.trim();
+    if (term) {
+      where.push({ ...base, title: ILike(`%${term}%`) });
+      where.push({ ...base, description: ILike(`%${term}%`) });
+    } else {
+      where.push(base);
+    }
+
+    const [products, total] = await this.productRepository.findAndCount({
+      where,
+      relationLoadStrategy: 'query',
+      relations: { variants: true, images: true },
+      order: { createdAt: 'DESC', id: 'ASC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    return {
+      data: products.map((product) => {
+        this.sortProductRelations(product);
+        return this.toPublicProduct(product);
+      }),
+      pagination: { page, limit, total: total.toFixed(2) },
+    };
+  }
+
+  async getPublished(id: string) {
+    const product = await this.productRepository.findOne({
+      where: { id, isActive: true },
+      relations: { variants: true, images: true },
+      order: {
+        variants: { createdAt: 'ASC' },
+        images: { sortOrder: 'ASC' },
+      },
+    });
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+    this.sortProductRelations(product);
+    return this.toPublicProduct(product);
+  }
+
   private async getProductEntity(id: string): Promise<Product> {
     const product = await this.productRepository.findOne({ where: { id } });
     if (!product) {
@@ -209,6 +265,33 @@ export class ProductsService {
       variants: mappedVariants,
       startingPrice: this.computeStartingPrice(mappedVariants),
     };
+  }
+
+  private toPublicProduct(product: Product) {
+    const admin = this.toAdminProduct(product);
+    const variants = admin.variants
+      .filter((variant) => variant.isActive)
+      .map(({ unitCost: _unitCost, ...variant }) => variant);
+
+    return {
+      id: admin.id,
+      categoryId: admin.categoryId,
+      title: admin.title,
+      description: admin.description,
+      isActive: admin.isActive,
+      images: admin.images,
+      variants,
+      startingPrice: this.computeStartingPrice(
+        admin.variants.filter((variant) => variant.isActive),
+      ),
+    };
+  }
+
+  private sortProductRelations(product: Product) {
+    product.variants?.sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    product.images?.sort((a, b) => a.sortOrder - b.sortOrder);
   }
 
   private computeStartingPrice(

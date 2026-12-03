@@ -20,7 +20,7 @@ async function bootstrap() {
   app.enableShutdownHooks();
   await configureHttp(app, configService.get<string>('FRONTEND_URL'));
 
-  const port = configService.get<string>('PORT') ?? process.env.PORT ?? '3002';
+  const port = configService.get<string>('PORT') ?? process.env.PORT ?? '3003';
   await app.listen(port);
 
   console.log(`Application is running on: http://localhost:${port}/api/v1`);

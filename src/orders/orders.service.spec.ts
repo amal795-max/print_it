@@ -1,7 +1,9 @@
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager, Repository } from 'typeorm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomRequest } from '../custom-requests/custom-request.entity.js';
+import type { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { Quote } from '../quotes/quote.entity.js';
 import { OrderItem } from './order-item.entity.js';
 import { Order } from './order.entity.js';
@@ -16,7 +18,11 @@ const address = {
   longitude: 36.25,
 };
 
-function setup(shippingFee?: string, repository = {} as Repository<Order>) {
+function setup(
+  shippingFee?: string,
+  repository = {} as Repository<Order>,
+  variantRepository = {} as Repository<ProductVariant>,
+) {
   const saved: unknown[] = [];
   const manager = {
     create: vi.fn((_entity: unknown, values: object) => values),
@@ -34,7 +40,7 @@ function setup(shippingFee?: string, repository = {} as Repository<Order>) {
   return {
     manager,
     saved,
-    service: new OrdersService(config, repository),
+    service: new OrdersService(config, repository, variantRepository),
   };
 }
 
@@ -235,5 +241,391 @@ describe('OrdersService', () => {
       ),
     ).rejects.toMatchObject({ status: 500 });
     expect(manager.save).not.toHaveBeenCalled();
+  });
+
+  it('creates a catalog order with server-owned prices and shipping fee', async () => {
+    const customerId = randomUUID();
+    const variantId = randomUUID();
+    const productId = randomUUID();
+    const variant = {
+      id: variantId,
+      productId,
+      material: 'PETG',
+      color: 'Black',
+      price: '150.00',
+      unitCost: '80.00',
+      fulfillmentMode: 'IN_STOCK',
+      stockQuantity: 5,
+      estimatedProductionDays: null,
+      isActive: true,
+      product: { id: productId, title: 'Handle', isActive: true },
+    } as ProductVariant;
+    const findOne = vi.fn().mockResolvedValue(null);
+    const find = vi.fn().mockResolvedValue([variant]);
+    const txManager = {
+      create: vi.fn((_entity: unknown, values: object) => values),
+      save: vi.fn(async (_entity: unknown, values: object | object[]) => {
+        if (Array.isArray(values)) {
+          return values.map((value) => ({ ...value, id: randomUUID() }));
+        }
+        return { ...values, id: randomUUID() };
+      }),
+    };
+    const repository = {
+      findOne,
+      manager: {
+        transaction: vi.fn(async (work: (manager: unknown) => unknown) =>
+          work(txManager),
+        ),
+      },
+    } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository, {
+      find,
+    } as unknown as Repository<ProductVariant>);
+
+    const result = await service.createCatalog(customerId, 'checkout-key-1', {
+      items: [{ variantId, quantity: 2 }],
+      shippingAddress: address,
+    });
+
+    expect(result.replayed).toBe(false);
+    expect(result.order).toMatchObject({
+      source: 'CATALOG',
+      status: 'PENDING_PAYMENT',
+      subtotal: '300.00',
+      shippingFee: '20.00',
+      total: '320.00',
+      items: [
+        expect.objectContaining({
+          sourceType: 'CATALOG',
+          productVariantId: variantId,
+          quantity: 2,
+          unitPrice: '150.00',
+          lineTotal: '300.00',
+          title: 'Handle',
+        }),
+      ],
+    });
+  });
+
+  it('rejects duplicate variantIds in catalog checkout', async () => {
+    const variantId = randomUUID();
+    const repository = {
+      findOne: vi.fn().mockResolvedValue(null),
+    } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository);
+
+    await expect(
+      service.createCatalog(randomUUID(), 'checkout-key-2', {
+        items: [
+          { variantId, quantity: 1 },
+          { variantId, quantity: 2 },
+        ],
+        shippingAddress: address,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('rejects MADE_TO_ORDER variants from catalog checkout', async () => {
+    const variantId = randomUUID();
+    const productId = randomUUID();
+    const findOne = vi.fn().mockResolvedValue(null);
+    const find = vi.fn().mockResolvedValue([
+      {
+        id: variantId,
+        productId,
+        material: 'PETG',
+        color: 'Black',
+        price: '150.00',
+        unitCost: null,
+        fulfillmentMode: 'MADE_TO_ORDER',
+        stockQuantity: 0,
+        estimatedProductionDays: 5,
+        isActive: true,
+        product: { id: productId, title: 'Handle', isActive: true },
+      },
+    ]);
+    const repository = {
+      findOne,
+      manager: { transaction: vi.fn() },
+    } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository, {
+      find,
+    } as unknown as Repository<ProductVariant>);
+
+    await expect(
+      service.createCatalog(randomUUID(), 'checkout-key-mto', {
+        items: [{ variantId, quantity: 1 }],
+        shippingAddress: address,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(repository.manager.transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not create a catalog order when unauthenticated', async () => {
+    const repository = {
+      findOne: vi.fn(),
+      manager: { transaction: vi.fn() },
+    } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository);
+
+    await expect(
+      service.createCatalog('', 'checkout-key-unauth', {
+        items: [{ variantId: randomUUID(), quantity: 1 }],
+        shippingAddress: address,
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(repository.findOne).not.toHaveBeenCalled();
+    expect(repository.manager.transaction).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending payment order for the owner', async () => {
+    const customerId = randomUUID();
+    const order = Object.assign(new Order(), {
+      id: randomUUID(),
+      customerId,
+      source: 'CATALOG',
+      status: 'PENDING_PAYMENT',
+      shippingAddress: address,
+      subtotal: '150.00',
+      shippingFee: '20.00',
+      total: '170.00',
+      currency: 'SYP',
+      items: [],
+    });
+    const txManager = {
+      findOne: vi.fn().mockResolvedValue(order),
+      find: vi.fn().mockResolvedValue([]),
+      save: vi.fn(async (_entity: unknown, values: object) => values),
+    };
+    const repository = {
+      manager: {
+        transaction: vi.fn(async (work: (manager: unknown) => unknown) =>
+          work(txManager),
+        ),
+      },
+    } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository);
+
+    await expect(
+      service.cancel(customerId, order.id, { status: 'CANCELLED' }),
+    ).resolves.toMatchObject({
+      id: order.id,
+      status: 'CANCELLED',
+    });
+    expect(txManager.findOne).toHaveBeenCalledWith(
+      Order,
+      expect.objectContaining({
+        where: { id: order.id, customerId },
+        lock: { mode: 'pessimistic_write' },
+      }),
+    );
+    expect(txManager.find).toHaveBeenCalled();
+  });
+
+  it('lists all orders for admin with optional status filter', async () => {
+    const order = Object.assign(new Order(), {
+      id: randomUUID(),
+      customerId: randomUUID(),
+      source: 'CATALOG',
+      status: 'CONFIRMED',
+      shippingAddress: address,
+      subtotal: '150.00',
+      shippingFee: '20.00',
+      total: '170.00',
+      currency: 'SYP',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [
+        Object.assign(new OrderItem(), {
+          id: randomUUID(),
+          orderId: 'order-id',
+          productVariantId: randomUUID(),
+          quoteId: null,
+          titleSnapshot: 'Knob',
+          materialSnapshot: 'PETG',
+          colorSnapshot: 'Black',
+          quantity: 1,
+          unitPrice: '150.00',
+          lineTotal: '150.00',
+          estimatedCost: '80.00',
+          fulfillmentMode: 'IN_STOCK',
+          estimatedProductionDays: null,
+          review: null,
+        }),
+      ],
+    });
+    const findAndCount = vi.fn().mockResolvedValue([[order], 1]);
+    const repository = { findAndCount } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository);
+
+    await expect(
+      service.listForAdmin({ page: 1, limit: 20, status: 'CONFIRMED' }),
+    ).resolves.toMatchObject({
+      data: [
+        expect.objectContaining({
+          id: order.id,
+          status: 'CONFIRMED',
+          items: [expect.objectContaining({ estimatedCost: '80.00' })],
+        }),
+      ],
+      pagination: { page: 1, limit: 20, total: 1 },
+    });
+    expect(findAndCount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: 'CONFIRMED' },
+        order: { createdAt: 'DESC', id: 'ASC' },
+        relationLoadStrategy: 'query',
+      }),
+    );
+  });
+
+  it('lets admin advance CONFIRMED to IN_PROGRESS', async () => {
+    const order = Object.assign(new Order(), {
+      id: randomUUID(),
+      customerId: randomUUID(),
+      source: 'CATALOG',
+      status: 'CONFIRMED',
+      shippingAddress: address,
+      subtotal: '150.00',
+      shippingFee: '20.00',
+      total: '170.00',
+      currency: 'SYP',
+    });
+    const item = Object.assign(new OrderItem(), {
+      id: randomUUID(),
+      orderId: order.id,
+      productVariantId: randomUUID(),
+      quoteId: null,
+      titleSnapshot: 'Knob',
+      materialSnapshot: 'PETG',
+      colorSnapshot: 'Black',
+      quantity: 1,
+      unitPrice: '150.00',
+      lineTotal: '150.00',
+      estimatedCost: '80.00',
+      fulfillmentMode: 'IN_STOCK',
+      estimatedProductionDays: null,
+      review: null,
+    });
+    const txManager = {
+      findOne: vi.fn().mockResolvedValue(order),
+      find: vi.fn().mockResolvedValue([item]),
+      save: vi.fn(async (_entity: unknown, values: object) => values),
+    };
+    const repository = {
+      manager: {
+        transaction: vi.fn(async (work: (manager: unknown) => unknown) =>
+          work(txManager),
+        ),
+      },
+    } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository);
+
+    await expect(
+      service.advanceForAdmin(order.id, { status: 'IN_PROGRESS' }),
+    ).resolves.toMatchObject({
+      id: order.id,
+      status: 'IN_PROGRESS',
+      items: [expect.objectContaining({ estimatedCost: '80.00' })],
+    });
+  });
+
+  it('allows CONFIRMED→READY_FOR_DELIVERY when every item is IN_STOCK', async () => {
+    const order = Object.assign(new Order(), {
+      id: randomUUID(),
+      customerId: randomUUID(),
+      source: 'CATALOG',
+      status: 'CONFIRMED',
+      shippingAddress: address,
+      subtotal: '150.00',
+      shippingFee: '20.00',
+      total: '170.00',
+      currency: 'SYP',
+    });
+    const item = Object.assign(new OrderItem(), {
+      id: randomUUID(),
+      orderId: order.id,
+      productVariantId: randomUUID(),
+      quoteId: null,
+      titleSnapshot: 'Knob',
+      materialSnapshot: 'PETG',
+      colorSnapshot: 'Black',
+      quantity: 1,
+      unitPrice: '150.00',
+      lineTotal: '150.00',
+      estimatedCost: null,
+      fulfillmentMode: 'IN_STOCK',
+      estimatedProductionDays: null,
+      review: null,
+    });
+    const txManager = {
+      findOne: vi.fn().mockResolvedValue(order),
+      find: vi.fn().mockResolvedValue([item]),
+      save: vi.fn(async (_entity: unknown, values: object) => values),
+    };
+    const repository = {
+      manager: {
+        transaction: vi.fn(async (work: (manager: unknown) => unknown) =>
+          work(txManager),
+        ),
+      },
+    } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository);
+
+    await expect(
+      service.advanceForAdmin(order.id, { status: 'READY_FOR_DELIVERY' }),
+    ).resolves.toMatchObject({ status: 'READY_FOR_DELIVERY' });
+  });
+
+  it('rejects invalid admin status transitions', async () => {
+    const order = Object.assign(new Order(), {
+      id: randomUUID(),
+      customerId: randomUUID(),
+      source: 'CATALOG',
+      status: 'PENDING_PAYMENT',
+      shippingAddress: address,
+      subtotal: '150.00',
+      shippingFee: '20.00',
+      total: '170.00',
+      currency: 'SYP',
+    });
+    const item = Object.assign(new OrderItem(), {
+      id: randomUUID(),
+      orderId: order.id,
+      productVariantId: randomUUID(),
+      quoteId: null,
+      titleSnapshot: 'Knob',
+      materialSnapshot: 'PETG',
+      colorSnapshot: 'Black',
+      quantity: 1,
+      unitPrice: '150.00',
+      lineTotal: '150.00',
+      estimatedCost: null,
+      fulfillmentMode: 'IN_STOCK',
+      estimatedProductionDays: null,
+      review: null,
+    });
+    const txManager = {
+      findOne: vi.fn().mockResolvedValue(order),
+      find: vi.fn().mockResolvedValue([item]),
+      save: vi.fn(),
+    };
+    const repository = {
+      manager: {
+        transaction: vi.fn(async (work: (manager: unknown) => unknown) =>
+          work(txManager),
+        ),
+      },
+    } as unknown as Repository<Order>;
+    const { service } = setup('20.00', repository);
+
+    await expect(
+      service.advanceForAdmin(order.id, { status: 'SHIPPED' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: expect.objectContaining({ code: 'INVALID_STATE' }),
+    });
+    expect(txManager.save).not.toHaveBeenCalled();
   });
 });

@@ -39,8 +39,8 @@ export class CreateProductVariantDto {
   @IsBoolean()
   isActive?: boolean;
 
-  @ApiProperty({ enum: ['IN_STOCK', 'MADE_TO_ORDER'], example: 'IN_STOCK' })
-  @IsEnum(['IN_STOCK', 'MADE_TO_ORDER'] as const)
+  @ApiProperty({ enum: ['IN_STOCK'], example: 'IN_STOCK' })
+  @IsEnum(['IN_STOCK'] as const)
   fulfillmentMode!: FulfillmentMode;
 
   @ApiPropertyOptional({ minimum: 0, default: 0 })
@@ -52,7 +52,7 @@ export class CreateProductVariantDto {
   @ApiPropertyOptional({
     minimum: 1,
     nullable: true,
-    description: 'Required for MADE_TO_ORDER; must be null for IN_STOCK',
+    description: 'Must be omitted or null for IN_STOCK (only supported mode)',
   })
   @IsOptional()
   @ValidateIf((_, value) => value !== null && value !== undefined)

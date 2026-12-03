@@ -109,6 +109,20 @@ describe('ProductVariantsService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('rejects MADE_TO_ORDER fulfillment mode', async () => {
+    await expect(
+      service.create(savedProduct.id, {
+        sku: 'KNOB-PETG-BLK',
+        material: 'PETG',
+        color: 'Black',
+        fulfillmentMode: 'MADE_TO_ORDER' as 'IN_STOCK',
+        stockQuantity: 0,
+        estimatedProductionDays: 3,
+        price: '150.00',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('rejects unknown product', async () => {
     productRepository.findOne.mockResolvedValue(null);
 

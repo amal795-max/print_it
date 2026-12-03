@@ -24,8 +24,8 @@ describe('LocalProductImageStorage', () => {
     expect(typeof limits === 'function' ? undefined : limits?.files).toBe(1);
   });
 
-  it('removes stored image files by key', async () => {
-    const key = '11111111-1111-4111-8111-111111111111';
+  it('removes stored image files by key with extension', async () => {
+    const key = '11111111-1111-4111-8111-111111111111.png';
     await writeFile(join(temp, key), 'image-bytes');
 
     await storage.remove(key);

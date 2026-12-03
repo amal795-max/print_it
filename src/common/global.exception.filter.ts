@@ -62,9 +62,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     }
 
-    this.logger.error(
-      `[${request.method}] ${request.path} - ${status} - ${code}`,
-    );
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      this.logger.error(
+        `[${request.method}] ${request.path} - ${status} - ${code}`,
+        exception instanceof Error ? exception.stack : String(exception),
+      );
+    } else {
+      this.logger.error(
+        `[${request.method}] ${request.path} - ${status} - ${code}`,
+      );
+    }
 
     response.status(status).json({
       error: {

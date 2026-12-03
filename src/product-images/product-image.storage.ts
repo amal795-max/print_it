@@ -18,8 +18,15 @@ import {
 
 export const PRODUCT_IMAGE_UPLOAD_DIR = resolve('.product-image-uploads');
 
+const EXTENSION_BY_MIME = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+} as const;
+
+/** UUID v4, optionally with a known image extension. */
 const STORAGE_KEY_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\.(?:jpg|jpeg|png|webp))?$/;
 
 export function isProductImageStorageKey(key: string): boolean {
   return STORAGE_KEY_PATTERN.test(key);
@@ -44,7 +51,7 @@ export class LocalProductImageStorage implements ProductImageStorage {
   constructor(private readonly directory: string) {}
 
   /**
-   * Multer diskStorage writes directly under this.directory using a UUID filename.
+   * Multer diskStorage writes under this.directory as `{uuid}.{ext}`.
    */
   createMulterOptions(): MulterOptions {
     return {
@@ -57,8 +64,11 @@ export class LocalProductImageStorage implements ProductImageStorage {
             callback(error as Error, this.directory);
           }
         },
-        filename: (_request, _file, callback) => {
-          callback(null, randomUUID());
+        filename: (_request, file, callback) => {
+          const extension = isProductImageMimeType(file.mimetype)
+            ? EXTENSION_BY_MIME[file.mimetype]
+            : '';
+          callback(null, `${randomUUID()}${extension}`);
         },
       }),
       limits: {
