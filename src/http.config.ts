@@ -73,6 +73,8 @@ export async function configureHttp(
   const swaggerFile = new URL('../swagger.yaml', import.meta.url);
   const document = parse(await readFile(swaggerFile, 'utf8')) as OpenAPIObject;
   const adminCatalogPaths = new Set([
+    '/admin/categories',
+    '/admin/categories/{id}',
     '/admin/products',
     '/admin/products/{id}',
     '/admin/products/{id}/variants',

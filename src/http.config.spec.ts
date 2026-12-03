@@ -501,6 +501,8 @@ describe('HTTP API v1 Auth', () => {
       '/auth/logout': ['post'],
       '/auth/me': ['get'],
       '/admin/users': ['get'],
+      '/admin/categories': ['get', 'post'],
+      '/admin/categories/{id}': ['patch'],
       '/admin/products': ['get', 'post'],
       '/admin/products/{id}': ['get', 'patch'],
       '/admin/products/{id}/variants': ['post'],

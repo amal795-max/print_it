@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { OmitType } from '@nestjs/mapped-types';
 import {
   IsBoolean,
   IsOptional,
@@ -6,6 +7,7 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateCategoryDto {
@@ -29,6 +31,14 @@ export class CreateCategoryDto {
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class AdminCreateCategoryDto extends OmitType(CreateCategoryDto, [
+  'isActive',
+]) {
+  @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   isActive?: boolean;
 }

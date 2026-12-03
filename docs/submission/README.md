@@ -6,7 +6,7 @@ This index covers the Demo Day backend package reviewed on 2026-12-03 against `d
 
 1. **Repository organization:** this index and the root [README](../../README.md) map source, contracts, architecture, tests, and operations without duplicating application code.
 2. **System design:** [SYSTEM_ARCHITECTURE.svg](SYSTEM_ARCHITECTURE.svg) distinguishes implemented runtime integrations from development/demo-only infrastructure.
-3. **Swagger:** [docs/api/swagger.json](../api/swagger.json) contains 39 implemented operations across 28 paths. [API_COMPATIBILITY.md](API_COMPATIBILITY.md) records Frontend differences and missing operations.
+3. **Swagger:** [docs/api/swagger.json](../api/swagger.json) contains 42 implemented operations across 30 paths. [API_COMPATIBILITY.md](API_COMPATIBILITY.md) records Frontend differences and missing operations.
 4. **Project overview:** [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md).
 5. **Database design:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md) records the consistency review; [DATABASE_ERD.svg](DATABASE_ERD.svg) is the readable export.
 6. **Testing:** [TESTING.md](TESTING.md) classifies the real unit, HTTP, metadata/migration, and legacy e2e coverage and records results.

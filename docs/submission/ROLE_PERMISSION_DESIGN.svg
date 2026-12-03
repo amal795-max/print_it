@@ -36,7 +36,7 @@
   <text class="route" x="58" y="464">POST /auth/verify-otp *</text>
   <text class="route" x="58" y="489">POST /auth/resend-otp *</text>
   <text class="route" x="58" y="514">POST /auth/login *</text>
-  <text class="route" x="58" y="539">GET  /categories</text>
+  <text class="route" x="58" y="539">GET  /categories · active list</text>
   <text class="route" x="58" y="564">GET  /categories/{id}</text>
   <text class="route" x="58" y="589">GET  /media/{key} · published Product images</text>
   <text class="small" x="58" y="612">* Public writes still require the matching CSRF token.</text>
@@ -73,8 +73,8 @@
   <text class="route" x="1018" y="439">POST /auth/logout *</text>
   <text class="route" x="1018" y="464">GET  /admin/users</text>
   <line x1="1018" y1="480" x2="1415" y2="480" stroke="#ddd6fe"/>
-  <text class="route" x="1018" y="507">POST   /categories *</text>
-  <text class="route" x="1018" y="532">PATCH  /categories/{id} *</text>
+  <text class="route" x="1018" y="507">GET /admin/categories · POST /admin/categories *</text>
+  <text class="route" x="1018" y="532">PATCH  /admin/categories/{id} *</text>
   <text class="route" x="1018" y="557">DELETE /categories/{id} *</text>
   <line x1="1018" y1="573" x2="1415" y2="573" stroke="#ddd6fe"/>
   <text class="route" x="1018" y="600">GET   /admin/custom-requests</text>

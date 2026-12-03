@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -20,6 +21,7 @@ import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
 import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
+import { AdminProductsPageDto } from './dto/admin-products-page.dto.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update.product.dto.js';
 import { ProductsService } from './products.service.js';
@@ -53,9 +55,9 @@ export class ProductsController {
 
   @Get()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Get all catalog products' })
-  getAll() {
-    return this.productsService.findAll();
+  @ApiOperation({ summary: 'List all products including unpublished' })
+  getAll(@Query() query: AdminProductsPageDto) {
+    return this.productsService.findAll(query);
   }
 
   @Get(':id')

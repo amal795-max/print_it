@@ -10,7 +10,15 @@ import { rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { AuthenticationController } from '../authentication/authentication.controller.js';
 import { AuthenticationService } from '../authentication/authentication.service.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
@@ -30,6 +38,12 @@ import { ProductVariantsService } from '../product-variants/product-variants.ser
 import { Product } from '../products/entities/product.entity.js';
 import { ProductsController } from '../products/products.controller.js';
 import { ProductsService } from '../products/products.service.js';
+import {
+  AdminCategoriesController,
+  CategoriesController,
+} from './categories/categories.controller.js';
+import { CategoriesService } from './categories/categories.service.js';
+import { Category } from './categories/entities/category.entity.js';
 
 vi.mock(
   import('../product-images/product-image.storage.js'),
@@ -69,8 +83,44 @@ describe('Catalog HTTP API', () => {
     email: 'pending@example.test',
     isVerified: false,
   };
-  const productPath = `/api/v1/admin/products/${product.id}`;
+  const productsPath = '/api/v1/admin/products';
+  const productPath = `${productsPath}/${product.id}`;
   const variantPath = `/api/v1/admin/variants/${variantId}`;
+  const categoriesPath = '/api/v1/categories';
+  const adminCategoriesPath = '/api/v1/admin/categories';
+  const timestamp = new Date('2026-01-01T00:00:00.000Z');
+  const activeCategory = {
+    id: randomUUID(),
+    name: 'Handles',
+    slug: 'handles',
+    isActive: true,
+  };
+  const inactiveCategory = {
+    id: randomUUID(),
+    name: 'Knobs',
+    slug: 'knobs',
+    isActive: false,
+  };
+  let categories: Omit<Category, 'products'>[];
+  const catalogProducts = [true, false].map((isActive) => ({
+    id: randomUUID(),
+    categoryId: activeCategory.id,
+    title: isActive ? 'Published handle' : 'Draft handle',
+    description: 'Replacement handle',
+    isActive,
+    images: [],
+    variants: [],
+  }));
+  const productResponses = catalogProducts.map((item) => ({
+    ...item,
+    startingPrice: null,
+  }));
+  const findAndCountProducts = vi.fn(
+    ({ skip, take }: { skip: number; take: number }) => [
+      catalogProducts.slice(skip, skip + take),
+      catalogProducts.length,
+    ],
+  );
   const images = new Map<string, ProductImage>();
   const products = { create: vi.fn(), updateProduct: vi.fn() };
   const variants = { create: vi.fn(), update: vi.fn() };
@@ -78,9 +128,12 @@ describe('Catalog HTTP API', () => {
 
   beforeAll(async () => {
     vi.stubEnv('PUBLIC_MEDIA_BASE_URL', undefined);
+    vi.stubEnv('CSRF_DISABLED', undefined);
     const module = await Test.createTestingModule({
       controllers: [
         AuthenticationController,
+        CategoriesController,
+        AdminCategoriesController,
         ProductsController,
         ProductVariantsController,
         ProductImagesController,
@@ -97,7 +150,8 @@ describe('Catalog HTTP API', () => {
             },
           },
         },
-        { provide: ProductsService, useValue: products },
+        ProductsService,
+        CategoriesService,
         { provide: ProductVariantsService, useValue: variants },
         { provide: ProductImagesService, useClass: ProductImagesService },
         {
@@ -106,7 +160,33 @@ describe('Catalog HTTP API', () => {
         },
         {
           provide: getRepositoryToken(Product),
-          useValue: { findOne: () => product },
+          useValue: {
+            findOne: () => product,
+            findAndCount: findAndCountProducts,
+          },
+        },
+        {
+          provide: getRepositoryToken(Category),
+          useValue: {
+            find: ({ where }: { where?: { isActive: boolean } }) =>
+              categories.filter(
+                (category) => !where || category.isActive === where.isActive,
+              ),
+            findOne: ({ where }: { where: { id?: string; slug?: string } }) =>
+              categories.find(
+                (category) =>
+                  category.id === where.id || category.slug === where.slug,
+              ) ?? null,
+            create: (data: Partial<Category>) => ({
+              id: randomUUID(),
+              createdAt: timestamp,
+              ...data,
+            }),
+            save: (category: (typeof categories)[number]) => {
+              if (!categories.includes(category)) categories.push(category);
+              return category;
+            },
+          },
         },
         {
           provide: getRepositoryToken(ProductImage),
@@ -137,6 +217,11 @@ describe('Catalog HTTP API', () => {
         },
       ],
     }).compile();
+    const productsService = module.get(ProductsService);
+    vi.spyOn(productsService, 'create').mockImplementation(products.create);
+    vi.spyOn(productsService, 'updateProduct').mockImplementation(
+      products.updateProduct,
+    );
     app = module.createNestApplication({ logger: false });
     app.use(helmet());
     app.use(
@@ -158,6 +243,14 @@ describe('Catalog HTTP API', () => {
     vi.unstubAllEnvs();
   });
 
+  beforeEach(() => {
+    categories = [activeCategory, inactiveCategory].map((category) => ({
+      ...category,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }));
+  });
+
   async function signIn(user = admin) {
     const agent = request.agent(app.getHttpServer());
     const {
@@ -170,6 +263,179 @@ describe('Catalog HTTP API', () => {
       .expect(200);
     return { agent, csrfToken };
   }
+
+  it('paginates all admin products with defaults, a stable order, and a decimal-string total', async () => {
+    const { agent } = await signIn();
+    await agent.get(productsPath).expect(200, {
+      data: productResponses,
+      pagination: { page: 1, limit: 20, total: '2.00' },
+    });
+    await agent.get(`${productsPath}?page=2&limit=1`).expect(200, {
+      data: [productResponses[1]],
+      pagination: { page: 2, limit: 1, total: '2.00' },
+    });
+    expect(findAndCountProducts).toHaveBeenLastCalledWith({
+      relationLoadStrategy: 'query',
+      relations: { variants: true, images: true },
+      order: { createdAt: 'DESC', id: 'ASC' },
+      skip: 1,
+      take: 1,
+    });
+    await agent.get(`${productsPath}?page=3&limit=1`).expect(200, {
+      data: [],
+      pagination: { page: 3, limit: 1, total: '2.00' },
+    });
+    await agent.get(`${productsPath}?limit=100`).expect(200, {
+      data: productResponses,
+      pagination: { page: 1, limit: 100, total: '2.00' },
+    });
+  });
+
+  it('rejects invalid admin product pagination with field-level errors', async () => {
+    const { agent } = await signIn();
+    const queries = [
+      ['page=0', 'page'],
+      ['page=1.5', 'page'],
+      ['page=1&page=2', 'page'],
+      ['limit=', 'limit'],
+      ['limit=0', 'limit'],
+      ['limit=101', 'limit'],
+      ['limit=invalid', 'limit'],
+      ['isActive=true', 'isActive'],
+    ];
+    const queryCount = findAndCountProducts.mock.calls.length;
+    for (const [query, field] of queries) {
+      const { body } = await agent.get(`${productsPath}?${query}`).expect(400);
+      expect(body.error).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        details: {
+          fields: expect.arrayContaining([expect.objectContaining({ field })]),
+        },
+      });
+    }
+    expect(findAndCountProducts).toHaveBeenCalledTimes(queryCount);
+  });
+
+  it('wraps the public active categories and the full admin list', async () => {
+    const client = request(app.getHttpServer());
+    await client.get(categoriesPath).expect(200, { data: [activeCategory] });
+    await client.get(`${categoriesPath}?activeOnly=false`).expect(200, {
+      data: [activeCategory],
+    });
+    const { agent } = await signIn();
+    await agent.get(adminCategoriesPath).expect(200, {
+      data: [activeCategory, inactiveCategory],
+    });
+  });
+
+  it('requires a verified admin session on both admin lists and category write paths', async () => {
+    const anonymous = request.agent(app.getHttpServer());
+    const {
+      body: { csrfToken },
+    } = await anonymous.get('/api/v1/auth/csrf-token').expect(200);
+    const callers = [
+      { agent: anonymous, csrfToken, status: 401 },
+      { ...(await signIn(customer)), status: 403 },
+      { ...(await signIn(unverified)), status: 403 },
+    ];
+    for (const { agent, csrfToken, status } of callers) {
+      await agent.get(productsPath).expect(status);
+      await agent.get(adminCategoriesPath).expect(status);
+      for (const path of [categoriesPath, adminCategoriesPath]) {
+        await agent.post(path).set('X-CSRF-Token', csrfToken).expect(status);
+        await agent
+          .patch(`${path}/${activeCategory.id}`)
+          .set('X-CSRF-Token', csrfToken)
+          .expect(status);
+      }
+    }
+    const { agent } = await signIn();
+    for (const path of [categoriesPath, adminCategoriesPath]) {
+      await agent.post(path).expect(403);
+      await agent.patch(`${path}/${activeCategory.id}`).expect(403);
+    }
+  });
+
+  it('creates and disables categories through canonical writes and keeps the legacy writes and detail', async () => {
+    const { agent, csrfToken } = await signIn();
+    const payload = { name: 'Clips', slug: 'clips' };
+    const { body: created } = await agent
+      .post(adminCategoriesPath)
+      .set('X-CSRF-Token', csrfToken)
+      .send(payload)
+      .expect(201);
+    expect(created).toEqual({
+      id: expect.any(String),
+      ...payload,
+      isActive: true,
+    });
+    await agent
+      .patch(`${adminCategoriesPath}/${created.id}`)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ isActive: false })
+      .expect(200, { ...created, isActive: false });
+    await agent.get(categoriesPath).expect(200, { data: [activeCategory] });
+
+    const legacyPayload = { name: 'Brackets', slug: 'brackets' };
+    const { body: legacy } = await agent
+      .post(categoriesPath)
+      .set('X-CSRF-Token', csrfToken)
+      .send(legacyPayload)
+      .expect(201);
+    expect(legacy).toEqual({
+      id: expect.any(String),
+      ...legacyPayload,
+      isActive: true,
+      createdAt: timestamp.toISOString(),
+      updatedAt: expect.any(String),
+    });
+    const { body: legacyUpdated } = await agent
+      .patch(`${categoriesPath}/${legacy.id}`)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ isActive: false })
+      .expect(200);
+    expect(legacyUpdated).toEqual({
+      ...legacy,
+      isActive: false,
+      updatedAt: expect.any(String),
+    });
+    await agent
+      .get(`${categoriesPath}/${legacy.id}`)
+      .expect(200, legacyUpdated);
+  });
+
+  it('rejects invalid canonical category writes and reports conflicts and missing categories', async () => {
+    const { agent, csrfToken } = await signIn();
+    const path = `${adminCategoriesPath}/${activeCategory.id}`;
+    for (const payload of [
+      {},
+      { isActive: null },
+      { name: null },
+      { slug: null },
+      { unknown: true },
+    ]) {
+      await agent
+        .patch(path)
+        .set('X-CSRF-Token', csrfToken)
+        .send(payload)
+        .expect(400);
+    }
+    await agent
+      .post(adminCategoriesPath)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ name: 'Clips', slug: 'valid-slug', isActive: null })
+      .expect(400);
+    await agent
+      .post(adminCategoriesPath)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ name: 'Duplicate', slug: activeCategory.slug })
+      .expect(409);
+    await agent
+      .patch(`${adminCategoriesPath}/${randomUUID()}`)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ isActive: false })
+      .expect(404);
+  });
 
   it('serves the upload URL to verified admins and makes it public only while published', async () => {
     const { agent, csrfToken } = await signIn();

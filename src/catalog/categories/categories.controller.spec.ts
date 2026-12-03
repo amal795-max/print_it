@@ -37,10 +37,10 @@ describe('CategoriesController', () => {
     expect(categoriesService.create).toHaveBeenCalledWith(dto);
   });
 
-  it('passes activeOnly=true to findAll', async () => {
+  it('requests only active categories and wraps the results', async () => {
     categoriesService.findAll.mockResolvedValue([]);
 
-    await controller.findAll('true');
+    await expect(controller.findAll()).resolves.toEqual({ data: [] });
     expect(categoriesService.findAll).toHaveBeenCalledWith(true);
   });
 });
