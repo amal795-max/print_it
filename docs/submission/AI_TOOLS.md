@@ -6,11 +6,9 @@ OpenAI Codex was used as a repository assistant for the final backend submission
 
 ## How Codex was used
 
-- **Code assistance:** inspected the application structure and made one narrowly scoped lint fix (`void bootstrap()`), plus the verification-only GitHub Actions workflow. It did not add backend features or modify migrations.
-- **Debugging:** traced the initial HTTP-test failures to the execution sandbox’s denied loopback listener (`EPERM`), then reran the unchanged suite with local-listener permission and confirmed 259/259 passing tests.
-- **Test work:** reviewed and classified existing unit, HTTP, storage, metadata/migration, and legacy e2e tests. No new test case was authored in this deliverable, so this document does not falsely attribute existing tests to Codex.
-- **Documentation:** generated the submission Markdown, Swagger JSON export procedure, and SVG diagrams from controllers, services, guards, entities, migrations, configuration, contracts, and test evidence.
-- **Review:** compared implemented routes with runtime and target OpenAPI documents, checked entity/migration registration, identified stale ERD prose, and separated verified results from live-infrastructure limitations.
+- **Code assistance:** helped prepare verification-only CI, repair test typing, restrict the CSRF override, and implement scoped Catalog fixes for media retrieval, validation, and publication rules.
+- **Test work:** added targeted HTTP, storage, and service regression tests and verified the 310-test local suite. A disposable PostgreSQL fixture checked competing Variant mutations and order-reference behavior.
+- **Documentation and review:** compared the canonical contract with runtime Swagger and source, captured the served Swagger JSON, and updated affected submission documents and diagrams. [Compatibility review](API_COMPATIBILITY.md) · [Testing evidence](TESTING.md)
 
 ## Human review and verification
 

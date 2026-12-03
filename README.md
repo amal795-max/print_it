@@ -1,6 +1,6 @@
 # Print It backend
 
-Print It is a NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. It implements cookie-session authentication, email OTP verification, category administration, private custom-manufacturing requests, quotes, customer order reads, and an explicitly gated mock-payment flow.
+Print It is a NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. It implements cookie-session authentication, email OTP verification, admin catalog management, catalog image retrieval, private custom-manufacturing requests, quotes, customer order reads, and an explicitly gated mock-payment flow.
 
 ## Demo Day submission
 
@@ -9,6 +9,7 @@ Start with the [submission index](docs/submission/README.md). It links every fin
 - [Project overview](docs/submission/PROJECT_OVERVIEW.md)
 - [System architecture](docs/submission/SYSTEM_ARCHITECTURE.svg)
 - [Implemented Swagger JSON](docs/api/swagger.json)
+- [Frontend API compatibility review](docs/submission/API_COMPATIBILITY.md)
 - [Database design notes](docs/submission/DATABASE_DESIGN.md) and [ERD](docs/submission/DATABASE_ERD.svg)
 - [Testing evidence](docs/submission/TESTING.md)
 - [CI/CD process](docs/submission/CI_CD.md)
@@ -23,7 +24,8 @@ The canonical target contract is [docs/api/openapi.yaml](docs/api/openapi.yaml).
 | Path | Purpose |
 | --- | --- |
 | `src/authentication/`, `src/users/` | Sessions, CSRF, OTP, roles, users |
-| `src/catalog/` | Category API and catalog entities |
+| `src/catalog/` | Category API and favorites entity |
+| `src/products/`, `src/product-variants/`, `src/product-images/` | Admin catalog API and catalog image retrieval |
 | `src/custom-requests/` | Customer submissions and private attachments |
 | `src/quotes/`, `src/orders/`, `src/payments/` | Quote, order, and demo-payment workflows |
 | `src/database/` | Entity registry, migrations, and guarded development seeding |
@@ -74,7 +76,7 @@ Runtime URLs default to:
 - Swagger UI: `http://localhost:3002/api/docs`
 - Swagger JSON: `http://localhost:3002/api/docs-json`
 
-Unsafe requests require the session cookie and `X-CSRF-Token` from `GET /api/v1/auth/csrf-token`. Login regenerates the session, so fetch a new token after login.
+Unsafe requests require the session cookie and `X-CSRF-Token` from `GET /api/v1/auth/csrf-token`. Login regenerates the session, so fetch a new token after login. The `CSRF_DISABLED=true` or `1` override applies only in `development` or `test`.
 
 ## Verification
 
@@ -91,7 +93,7 @@ git diff --check
 ## Important boundaries
 
 - Mock payments make no banking or payment-provider call. Their write route requires `MOCK_PAYMENTS_ENABLED=true` and `NODE_ENV=development` or `test`.
-- Attachments are currently stored in a private local directory. No production object-storage adapter is implemented.
+- Custom Request attachments use private local storage. Catalog images use separate local storage and are retrieved at `/media/{key}` outside the API prefix. Published images are public, and draft images require a verified administrator session.
 - SMTP is configurable, but no production delivery verification is included in this repository.
 - `@nestjs/observe` is a dependency but is not registered or initialized; this repository does not establish active Observe instrumentation.
 - There is no automatic deployment pipeline.

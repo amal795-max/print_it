@@ -2,7 +2,7 @@
 
 ## Current pipeline
 
-The repository previously had no GitHub Actions configuration. `.github/workflows/ci.yml` now runs on pushes and pull requests using Node.js 22 and the npm lockfile:
+The [GitHub Actions workflow](../../.github/workflows/ci.yml) runs on pushes and pull requests using Node.js 22 and the npm lockfile.
 
 1. `npm ci`
 2. `npm run lint`
@@ -10,7 +10,7 @@ The repository previously had no GitHub Actions configuration. `.github/workflow
 4. `npx tsc --noEmit`
 5. `npm run build`
 
-Lint was included only after checking it. The single blocking issue was the intentionally unawaited Nest bootstrap promise; `void bootstrap()` fixes that without changing runtime behavior. Existing warnings are visible but do not fail the command.
+GitHub Actions has previously passed. Hosted CI for `55f6030` was not verified for this submission. Local verification passed lint, all 310 tests across 34 files, TypeScript, and the build. Existing lint warnings are non-fatal.
 
 The unit/HTTP suite uses test doubles and memory sessions and does not require CI service containers. The stale full-application e2e test is deliberately excluded; see [TESTING.md](TESTING.md).
 

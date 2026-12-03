@@ -2,34 +2,33 @@
 
 ## Automated suite organization
 
-The default Vitest configuration discovers 26 `src/**/*.spec.ts` files. Tests remain beside the implementation they exercise, which keeps module ownership clear; the separate `test/` directory contains one legacy e2e file.
+The default Vitest run discovered 34 spec files. Tests live beside the implementation they exercise. The separate `test/` directory contains a legacy e2e file.
 
 | Test layer | Locations | Actual scope |
 | --- | --- | --- |
 | Unit/DTO/controller | `src/**/*.spec.ts` | DTO validation/transforms, controller delegation, guards, authentication/OTP, money and workflow services |
-| HTTP-oriented | `src/http.config.spec.ts`, `src/custom-requests/custom-requests.http.spec.ts`, `src/quotes/quotes.http.spec.ts`, `src/orders/orders-payments.http.spec.ts` | Nest HTTP stack through Supertest: cookies, session rotation, CSRF, CORS, throttling, roles, ownership responses, multipart uploads, runtime Swagger, concurrency behavior |
-| Storage | `src/custom-requests/attachment-storage.spec.ts` | Temporary local files, permissions, opaque keys, traversal/symlink/length rejection |
+| HTTP-oriented | `src/http.config.spec.ts`, `src/catalog/catalog.http.spec.ts`, `src/custom-requests/custom-requests.http.spec.ts`, `src/quotes/quotes.http.spec.ts`, `src/orders/orders-payments.http.spec.ts` | Nest HTTP with Supertest. Includes session rotation, CSRF environment scoping, CORS, role and ownership checks, Catalog image upload and retrieval, structured null validation, and served Swagger. |
+| Storage | `src/custom-requests/attachment-storage.spec.ts`, `src/product-images/product-image.storage.spec.ts` | Temporary files, path and symlink rejection, and attachment length checks. |
 | Database-related/offline | `src/users/user.entity.spec.ts`, `src/database/*.spec.ts`, service specs | TypeORM metadata, generated SQL, ordered migration SQL, constraints/relations, transaction and locking behavior through mocks/offline data sources |
 | Legacy e2e | `test/app.e2e-spec.ts` via `vitest.config.e2e.ts` | Boots the full `AppModule` and expects `GET /` to return the removed Nest starter response |
 
 ## Commands and verified results
 
-Results from 2026-12-02:
+Local results for the final Catalog and security implementation, recorded on 2026-12-03.
 
 | Command | Result |
 | --- | --- |
-| `npm test` | **PASS** — 26 files, 259 tests |
+| `npm test` | **PASS** — 310 tests across 34 files |
 | `npm run build` | **PASS** |
 | `npx tsc --noEmit` | **PASS** |
-| `npm run lint` | **PASS after one narrow fix** — `void bootstrap()` makes the intentional top-level promise handling explicit; warnings remain non-fatal |
+| `npm run lint` | **PASS** with 32 existing warnings |
 
-The first sandboxed `npm test` attempt produced `listen EPERM` for four Supertest files because ephemeral loopback listeners were denied; 199 non-listener tests passed in that attempt. Re-running with local-listener permission produced the complete 259/259 pass above.
+The Catalog service regressions cover draft creation, publication prerequisites, last-Variant conflicts, allowed draft mutations, and order-reference protection. A separate disposable PostgreSQL 16 check exercised concurrent deletes, concurrent deactivations, and a mixed pair against a minimal fixture schema. In each pair one operation succeeded and the other returned `409`, leaving one active Variant. The fixture also exercised the order-reference conflict and allowed draft deactivation. Application migrations were not run.
 
 ## What these results do not prove
 
-- Repositories, data sources, mail delivery, Redis, and most transaction managers are mocked or offline in the default suite. Passing tests do **not** prove behavior against live PostgreSQL, Redis, or SMTP.
-- Concurrency tests exercise application logic/harness serialization; they do not substitute for multi-connection PostgreSQL contention tests.
-- No migration was applied and no local database data was accessed for this submission.
+- The default suite uses mocked or offline infrastructure. The separate PostgreSQL check covers only the Variant service against fixture tables. The full application with the migrated database, Redis, and SMTP remains unverified.
+- A simultaneous Product publish can race with a draft Variant mutation because the Product PATCH prerequisite check does not acquire the Product row lock before reading the Variant state.
 - `npm run test:e2e` was not run. It needs full `AppModule` infrastructure/configuration and still asserts the obsolete `GET /` starter endpoint, so it is not included in CI or presented as current coverage.
 - There is no browser/frontend, production object storage, payment provider, load, soak, or benchmark test here.
 

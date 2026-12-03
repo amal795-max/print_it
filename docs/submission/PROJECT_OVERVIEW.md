@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Print It is the backend for an MVP that lets customers request 3D-printed replacement parts, exchange review information with an administrator, receive a quote, confirm shipping pricing, create a custom order, and exercise a mock payment flow for demonstration. It also exposes category administration and contains the database foundation for a broader product catalog.
+Print It is the backend for an MVP that lets customers request 3D-printed replacement parts, exchange review information with an administrator, receive a quote, confirm shipping pricing, create a custom order, and exercise a mock payment flow for demonstration. Administrators manage categories, Products, Variants, and Product Images.
 
 ## Technology
 
@@ -20,15 +20,16 @@ Print It is the backend for an MVP that lets customers request 3D-printed replac
 - OTP verification is atomic and single-use. Resend has a generic response, cooldown/concurrency protection, and delivery-failure safety.
 - Login requires a verified account, regenerates the session, and requires a fresh CSRF token afterward.
 - Public category reads and verified-admin category create/update/delete operations.
+- Verified-admin Product listing, detail, draft creation, and publication. The admin API also manages Variants and Product Images. Catalog images of published Products are public, and draft image retrieval requires a verified administrator session.
 - Verified-customer custom requests with one to five validated JPEG/PNG/WebP photos, private local attachment storage, pagination, ownership isolation, and resubmission after `NEEDS_INFO`.
 - Verified-admin review transitions and one quote per eligible custom request.
 - Customer-only quote reads, fixed-fee shipping preview, accept/decline decision, and atomic custom-order creation.
 - Customer-only order and mock-payment-attempt reads with ownership filtering.
 - Demo-only idempotent payment attempts. A successful attempt atomically confirms an eligible order and deducts in-stock catalog inventory when relevant; it does not contact a payment provider.
 
-## Present in the database, not exposed as complete APIs
+## Target API coverage
 
-Products, variants, product images, favorites, catalog order-item sources, and order-item reviews have entities and migrations. With the exception of category endpoints and inventory logic used by mock payment, they do not have complete public/admin controllers. Product/favorite/review/admin-order routes in `docs/api/openapi.yaml` remain target-contract work and are absent from runtime Swagger.
+Public Product listing and detail, favorites, reviews, catalog checkout, and admin order operations remain target work. Admin Product list pagination and Category paths and response shapes differ from the canonical contract. See [API_COMPATIBILITY.md](API_COMPATIBILITY.md).
 
 ## Architecture
 
@@ -50,7 +51,11 @@ The repository does not supply or disclose real passwords, SMTP credentials, ses
 
 ### Registration and login
 
-The client bootstraps a session/CSRF token, registers, receives the OTP by configured SMTP, verifies it, and logs in. Login rotates the session; the client then fetches a new CSRF token for writes.
+The client bootstraps a session/CSRF token, registers, receives the OTP by configured SMTP, verifies it, and logs in. Login rotates the session. The client then fetches a new CSRF token for writes. The CSRF override is limited to `development` and `test`.
+
+### Catalog publication
+
+An administrator creates a draft, adds at least one image and one active Variant, and publishes with `PATCH /api/v1/admin/products/{id}` and `{"isActive":true}`. Unpublish before removing the final image or deleting or deactivating the final active Variant. Those Variant operations serialize on the Product row. A simultaneous Product publication and draft Variant mutation can still race because the Product publication check does not share that lock.
 
 ### Custom manufacturing
 

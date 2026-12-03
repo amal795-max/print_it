@@ -1,12 +1,12 @@
 # Print It — final backend submission
 
-This is the navigation entry point for the Demo Day backend package. The snapshot was reviewed on 2026-12-02 from branch `docs/backend-final-deliverables` at commit `1fb09dab09aec175f91c5dee20b5b0ec65ac9bae`, plus the uncommitted deliverables listed here.
+This index covers the Demo Day backend package reviewed on 2026-12-03 against `docs/backend-final-deliverables` at `55f6030640ea5404505b037350ecc4c6350d40b2` (PR #21).
 
 ## Deliverables
 
 1. **Repository organization:** this index and the root [README](../../README.md) map source, contracts, architecture, tests, and operations without duplicating application code.
 2. **System design:** [SYSTEM_ARCHITECTURE.svg](SYSTEM_ARCHITECTURE.svg) distinguishes implemented runtime integrations from development/demo-only infrastructure.
-3. **Swagger:** [docs/api/swagger.json](../api/swagger.json) is the implemented runtime export derived from `swagger.yaml` using the same path allowlist as `src/http.config.ts`.
+3. **Swagger:** [docs/api/swagger.json](../api/swagger.json) contains 39 implemented operations across 28 paths. [API_COMPATIBILITY.md](API_COMPATIBILITY.md) records Frontend differences and missing operations.
 4. **Project overview:** [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md).
 5. **Database design:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md) records the consistency review; [DATABASE_ERD.svg](DATABASE_ERD.svg) is the readable export.
 6. **Testing:** [TESTING.md](TESTING.md) classifies the real unit, HTTP, metadata/migration, and legacy e2e coverage and records results.
@@ -25,7 +25,6 @@ This is the navigation entry point for the Demo Day backend package. The snapsho
 
 ## Submission boundaries
 
-- No deployment, database migration, seed, external email, Redis, or payment-provider operation was performed.
-- The repository has database entities for products, variants, images, favorites, reviews, and catalog-order support, but not all of those have controllers or public APIs.
-- The runtime app could not be used as the Swagger export source without configured PostgreSQL, Redis, SMTP, and secrets. The fallback export from `swagger.yaml` is deterministic and uses the runtime allowlist.
-- Existing untracked `.env_example` was not read, modified, or included. No `.env` values appear in these deliverables.
+- Admin Catalog and catalog image retrieval are implemented. Public Product browsing, favorites, reviews, and additional order operations remain target work.
+- The export was captured from `/api/docs-json` using the compiled `configureHttp` setup in an isolated Nest HTTP application. This serves the exact runtime Swagger source and path filter without booting the full infrastructure stack.
+- The evidence covers local checks and a disposable PostgreSQL variant-lock test. Hosted CI for `55f6030`, deployment, and full live-infrastructure operation remain unverified. See [TESTING.md](TESTING.md) and [CI_CD.md](CI_CD.md).

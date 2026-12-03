@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="920" viewBox="0 0 1440 920" role="img" aria-labelledby="title desc">
   <title id="title">Print It implemented system architecture</title>
-  <desc id="desc">Frontend clients communicate with a NestJS modular monolith backed by PostgreSQL, Redis sessions, SMTP email, and private local attachment storage. Development and demo-only components are distinguished.</desc>
+  <desc id="desc">Frontend clients communicate with a NestJS modular monolith backed by PostgreSQL, Redis sessions, SMTP email, and separate local storage for Catalog images and private Custom Request photos.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#334155"/></marker>
     <marker id="demoArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#b45309"/></marker>
@@ -45,10 +45,10 @@
   <text class="small" x="358" y="373">Session rotation, admin users</text>
 
   <rect class="box" x="572" y="280" width="205" height="125" rx="10"/>
-  <text class="h" x="590" y="311">Categories</text>
-  <text class="small" x="590" y="335">Public reads</text>
-  <text class="small" x="590" y="354">Admin writes</text>
-  <text class="small" x="590" y="373">Catalog entities also registered</text>
+  <text class="h" x="590" y="311">Catalog</text>
+  <text class="small" x="590" y="335">Category reads and admin writes</text>
+  <text class="small" x="590" y="354">Admin Products, Variants, Images</text>
+  <text class="small" x="590" y="373">Image content at /media/{key}</text>
 
   <rect class="box" x="804" y="280" width="205" height="125" rx="10"/>
   <text class="h" x="822" y="311">Custom requests</text>
@@ -78,7 +78,7 @@
   <text class="h" x="360" y="632">Application/data access</text>
   <text class="small" x="360" y="657">TypeORM repositories + transactions + pessimistic locks</text>
   <text class="small" x="360" y="678">13 registered entities · synchronize: false · decimal SYP strings</text>
-  <text class="small" x="360" y="699">LocalAttachmentStorage adapter · MailerModule adapter · express-session middleware</text>
+  <text class="small" x="360" y="699">Local photo and Catalog image storage · MailerModule · express-session</text>
 
   <rect class="panel" x="1080" y="105" width="325" height="680" rx="14" filter="url(#shadow)"/>
   <text class="h" x="1105" y="140">Data and integrations</text>
@@ -97,10 +97,10 @@
   <text class="small" x="1123" y="485">OTP delivery via Nodemailer</text>
   <text class="small" x="1123" y="505">Configurable; not live-verified</text>
 
-  <rect class="demo" x="1105" y="560" width="275" height="95" rx="10"/>
-  <text class="h" x="1123" y="591">Private local storage</text>
-  <text class="small" x="1123" y="615">.custom-request-uploads/</text>
-  <text class="small" x="1123" y="635">Current demo implementation</text>
+  <rect class="data" x="1105" y="560" width="275" height="95" rx="10"/>
+  <text class="h" x="1123" y="591">Local file storage</text>
+  <text class="small" x="1123" y="615">.custom-request-uploads/ · private</text>
+  <text class="small" x="1123" y="635">.product-image-uploads/ · Catalog</text>
 
   <rect class="demo" x="1105" y="685" width="275" height="70" rx="10"/>
   <text class="h" x="1123" y="716">Memory sessions</text>
@@ -111,7 +111,7 @@
   <path class="line" d="M1010 655 H1060 V222 H1105"/><text class="label" x="1045" y="209">SQL</text>
   <path class="line" d="M1010 680 H1068 V352 H1105"/><text class="label" x="1041" y="340">sessions</text>
   <path class="line" d="M545 342 H1054 V480 H1105"/><text class="label" x="1030" y="467">OTP</text>
-  <path class="demoLine" d="M1009 706 H1075 V607 H1105"/>
+  <path class="line" d="M1009 706 H1075 V607 H1105"/>
   <path class="demoLine" d="M1010 720 H1090 V720 H1105"/>
 
   <rect class="panel" x="35" y="815" width="1370" height="72" rx="10"/>
