@@ -29,7 +29,7 @@ Print It is the backend for an MVP that lets customers request 3D-printed replac
 
 ## Target API coverage
 
-Public Product listing and detail, favorites, reviews, catalog checkout, and admin order operations remain target work. Admin Product list pagination and Category paths and response shapes differ from the canonical contract. See [API_COMPATIBILITY.md](API_COMPATIBILITY.md).
+Verified customers and administrators can manage their own Favorites. Public Product listing and detail, reviews, catalog checkout, and admin order operations remain target work. Admin Product list pagination and Category paths and response shapes differ from the canonical contract. [API compatibility](API_COMPATIBILITY.md)
 
 ## Architecture
 

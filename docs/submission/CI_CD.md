@@ -2,27 +2,22 @@
 
 ## Current pipeline
 
-The [GitHub Actions workflow](../../.github/workflows/ci.yml) runs on pushes and pull requests using Node.js 22 and the npm lockfile.
+The [GitHub Actions workflow](../../.github/workflows/ci.yml) runs both verification jobs on pushes and pull requests. Each job uses Node.js 22 and installs dependencies with `npm ci`.
 
-1. `npm ci`
-2. `npm run lint`
-3. `npm test`
-4. `npx tsc --noEmit`
-5. `npm run build`
+- `verify` runs lint, the unit and HTTP tests, TypeScript checking, and the Nest build.
+- `postgres-e2e` starts an isolated PostgreSQL 16 service and waits for it to respond over TCP. It passes the mapped port to `npm run test:e2e`. The suite creates an empty database, applies the real TypeORM migrations, runs the Favorites HTTP tests, and drops the database it created. [Testing](TESTING.md#postgresql-e2e)
 
-GitHub Actions has previously passed. Hosted CI for `55f6030` was not verified for this submission. Local verification passed lint, all 310 tests across 34 files, TypeScript, and the build. Existing lint warnings are non-fatal.
-
-The unit/HTTP suite uses test doubles and memory sessions and does not require CI service containers. The stale full-application e2e test is deliberately excluded; see [TESTING.md](TESTING.md).
+The PostgreSQL service uses test-only credentials declared in the workflow. The E2E job uses the application's memory session store. Hosted execution of the new job is pending.
 
 ## Build and release process
 
 - Local and CI builds use `npm run build` (`nest build`) and produce ignored `dist/` output.
 - Production start is `npm run start:prod`, which runs `node dist/main` after a successful build.
 - Runtime configuration is injected through environment variables. Secrets must be held by the target environment, not committed.
-- PostgreSQL migrations are operator-controlled. The workflow does not run them because no target database or approval is established.
+- The workflow applies PostgreSQL migrations to its disposable test database. Migrations on deployed databases remain operator-controlled.
 
 ## Deployment status
 
-There is **no automatic deployment**. The workflow performs verification only; it has no cloud credentials, artifact publication, environment, approval gate, migration job, or deploy step. The `npm run deploy` package script is not evidence of an established deployment target and is not invoked.
+The workflow performs verification only. The project has no configured automatic deployment target.
 
 Before adding deployment, a human must choose the hosting/database/Redis/SMTP/storage architecture, configure secrets and HTTPS/cookie behavior, add health/readiness checks and rollback procedures, replace local attachment storage, and validate migrations against a disposable environment.

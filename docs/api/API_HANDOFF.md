@@ -6,7 +6,9 @@
 
 ## What changed in v1.4?
 
-Favorites add a paginated list of saved catalog products and idempotent add and remove operations for the signed-in user. The target contract requires a verified session and a session-bound CSRF token for writes. Favorites are planned.
+Favorites are implemented for verified CUSTOMER and ADMIN sessions. `GET /favorites?page=1&limit=20` returns the session owner's active products as `{data, pagination}`. The total is an integer count across all pages. Inactive saved products reappear when reactivated.
+
+Use `PUT /favorites/products/{productId}` to save an active product and `DELETE /favorites/products/{productId}` to clear it. Send the product UUID in the path with the session cookie and CSRF header. Omit the query string and body. Both return `204` with an empty body on success. Fetch a fresh CSRF token after login. PUT returns `404` for inactive or missing products. DELETE is idempotent and can remove an inactive product. [Implemented Swagger](swagger.json)
 
 ## What changed in v1.3?
 
@@ -31,7 +33,7 @@ For same-site requests across origins, send `credentials: 'include'` and configu
 ## Implementation / review boundaries
 
 - The v1.4 logical diagrams and historical v1.3 files are linked in the [architecture index](../architecture/README.md).
-- `docs/architecture/schema_review.sql` is review DDL. Favorites require a future TypeORM migration and PostgreSQL verification.
+- The Favorites table is created by TypeORM migration `1795824004000`. The PostgreSQL E2E suite applies that migration to an empty database. [Testing](../submission/TESTING.md)
 - Monetary representation, application validation, status transitions, ownership checks, concurrency and idempotency need service-layer tests. Static document checks are not runtime tests.
 - Configure the approved demo shipping fee as documented in the project README. Confirm final cookie/CSRF behavior and upload storage before declaring implementation-ready.
 
