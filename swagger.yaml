@@ -239,6 +239,7 @@ components:
         - isActive
         - fulfillmentMode
         - stockQuantity
+        - estimatedProductionDays
         - isAvailable
       properties:
         id:
@@ -267,20 +268,19 @@ components:
           type: string
           enum:
             - IN_STOCK
-            - MADE_TO_ORDER
-          description: Ready inventory or print-on-demand, configured per variant.
+          description: Catalog variants are IN_STOCK only.
         stockQuantity:
           type: integer
           minimum: 0
-          description: Ready stock quantity for IN_STOCK; 0 for MADE_TO_ORDER. No stock reservation on checkout.
+          description: Ready stock quantity. No stock reservation on checkout.
         estimatedProductionDays:
           type: integer
           minimum: 1
           nullable: true
-          description: Required for MADE_TO_ORDER, null for IN_STOCK.
+          description: Must be null for IN_STOCK catalog variants.
         isAvailable:
           type: boolean
-          description: "Server-derived: isActive AND product.isActive AND (MADE_TO_ORDER OR stockQuantity > 0)."
+          description: "Server-derived: isActive AND product.isActive AND fulfillmentMode is IN_STOCK AND stockQuantity > 0."
         price:
           type: string
           example: "700.00"
@@ -617,92 +617,6 @@ components:
               pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
               description: Number of products across all pages, formatted as a two-decimal string.
               example: '2.00'
-
-    ProductVariant:
-      type: object
-      required:
-        - id
-        - productId
-        - sku
-        - material
-        - color
-        - price
-        - currency
-        - fulfillmentMode
-        - stockQuantity
-        - isActive
-        - isAvailable
-      properties:
-        id:
-          type: string
-          format: uuid
-        productId:
-          type: string
-          format: uuid
-        sku:
-          type: string
-        material:
-          type: string
-        color:
-          type: string
-        price:
-          type: string
-          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
-        currency:
-          type: string
-          enum: [SYP]
-        fulfillmentMode:
-          type: string
-          enum: [IN_STOCK]
-        stockQuantity:
-          type: integer
-          minimum: 0
-        estimatedProductionDays:
-          type: integer
-          minimum: 1
-          nullable: true
-        isActive:
-          type: boolean
-        isAvailable:
-          type: boolean
-
-    Product:
-      type: object
-      required:
-        - id
-        - categoryId
-        - title
-        - description
-        - isActive
-        - images
-        - variants
-        - startingPrice
-      properties:
-        id:
-          type: string
-          format: uuid
-        categoryId:
-          type: string
-          format: uuid
-          nullable: true
-        title:
-          type: string
-        description:
-          type: string
-        isActive:
-          type: boolean
-        images:
-          type: array
-          items:
-            $ref: '#/components/schemas/ProductImage'
-        variants:
-          type: array
-          items:
-            $ref: '#/components/schemas/ProductVariant'
-        startingPrice:
-          type: string
-          nullable: true
-          pattern: ^(0|[1-9][0-9]{0,9})\.[0-9]{2}$
 
     ProductList:
       type: object

@@ -453,7 +453,7 @@ describe('Catalog HTTP API', () => {
         contentType: 'image/png',
       })
       .expect(201);
-    expect(image.url).toMatch(/^\/media\/[\da-f-]+$/);
+    expect(image.url).toMatch(/^\/media\/[\da-f-]+\.png$/);
 
     const publicClient = request(app.getHttpServer());
     const hidden = await publicClient.get(image.url).expect(404);

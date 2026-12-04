@@ -284,9 +284,11 @@ describe('Orders and mock payments HTTP API', () => {
       .expect(200);
     expect(body.paths['/orders']).toEqual({
       get: expect.objectContaining({ operationId: 'listMyOrders' }),
+      post: expect.objectContaining({ operationId: 'createCatalogOrder' }),
     });
     expect(body.paths['/orders/{id}']).toEqual({
       get: expect.objectContaining({ operationId: 'getMyOrder' }),
+      patch: expect.objectContaining({ operationId: 'cancelMyUnpaidOrder' }),
     });
     expect(body.paths['/orders/{id}/payment-attempts']).toMatchObject({
       get: { operationId: 'listPaymentAttempts' },
