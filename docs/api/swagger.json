@@ -52,6 +52,10 @@
       "description": "Read the verified customer's own orders"
     },
     {
+      "name": "Admin - Orders",
+      "description": "Administrator fulfillment status updates"
+    },
+    {
       "name": "Payments",
       "description": "Demo-only mock payments; no real charge or external provider"
     }
@@ -364,6 +368,7 @@
           "isActive",
           "fulfillmentMode",
           "stockQuantity",
+          "estimatedProductionDays",
           "isAvailable"
         ],
         "properties": {
@@ -400,25 +405,24 @@
           "fulfillmentMode": {
             "type": "string",
             "enum": [
-              "IN_STOCK",
-              "MADE_TO_ORDER"
+              "IN_STOCK"
             ],
-            "description": "Ready inventory or print-on-demand, configured per variant."
+            "description": "Catalog variants are IN_STOCK only."
           },
           "stockQuantity": {
             "type": "integer",
             "minimum": 0,
-            "description": "Ready stock quantity for IN_STOCK; 0 for MADE_TO_ORDER. No stock reservation on checkout."
+            "description": "Ready stock quantity. No stock reservation on checkout."
           },
           "estimatedProductionDays": {
             "type": "integer",
             "minimum": 1,
             "nullable": true,
-            "description": "Required for MADE_TO_ORDER, null for IN_STOCK."
+            "description": "Must be null for IN_STOCK catalog variants."
           },
           "isAvailable": {
             "type": "boolean",
-            "description": "Server-derived: isActive AND product.isActive AND (MADE_TO_ORDER OR stockQuantity > 0)."
+            "description": "Server-derived: isActive AND product.isActive AND fulfillmentMode is IN_STOCK AND stockQuantity > 0."
           },
           "price": {
             "type": "string",
@@ -577,8 +581,7 @@
           "fulfillmentMode": {
             "type": "string",
             "enum": [
-              "IN_STOCK",
-              "MADE_TO_ORDER"
+              "IN_STOCK"
             ]
           },
           "stockQuantity": {
@@ -595,7 +598,7 @@
           },
           "isAvailable": {
             "type": "boolean",
-            "description": "Server-derived availability for the current product/variant state."
+            "description": "Server-derived availability for the current product/variant state (IN_STOCK with stock > 0)."
           }
         }
       },
@@ -691,8 +694,7 @@
           "fulfillmentMode": {
             "type": "string",
             "enum": [
-              "IN_STOCK",
-              "MADE_TO_ORDER"
+              "IN_STOCK"
             ],
             "example": "IN_STOCK"
           },
@@ -704,7 +706,8 @@
           "estimatedProductionDays": {
             "type": "integer",
             "minimum": 1,
-            "nullable": true
+            "nullable": true,
+            "description": "Must be omitted or null for IN_STOCK."
           },
           "price": {
             "type": "string",
@@ -745,8 +748,7 @@
           "fulfillmentMode": {
             "type": "string",
             "enum": [
-              "IN_STOCK",
-              "MADE_TO_ORDER"
+              "IN_STOCK"
             ]
           },
           "stockQuantity": {
@@ -877,6 +879,63 @@
                 "example": "2.00"
               }
             }
+          }
+        }
+      },
+      "ProductList": {
+        "type": "object",
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": [
+              "page",
+              "limit",
+              "total"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "total": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+                "example": "2.00"
+              }
+            }
+          }
+        }
+      },
+      "AdminOrderList": {
+        "type": "object",
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminOrder"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
           }
         }
       },
@@ -1609,6 +1668,79 @@
           }
         ]
       },
+      "CatalogCheckoutItem": {
+        "type": "object",
+        "required": [
+          "variantId",
+          "quantity"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "variantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "CreateCatalogOrderInput": {
+        "type": "object",
+        "required": [
+          "items",
+          "shippingAddress"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "$ref": "#/components/schemas/CatalogCheckoutItem"
+            }
+          },
+          "shippingAddress": {
+            "$ref": "#/components/schemas/Address"
+          }
+        }
+      },
+      "CancelOrderInput": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "CANCELLED"
+            ]
+          }
+        }
+      },
+      "AdminOrderStatusInput": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "IN_PROGRESS",
+              "READY_FOR_DELIVERY",
+              "SHIPPED",
+              "DELIVERED"
+            ]
+          }
+        }
+      },
       "AcceptQuoteInput": {
         "type": "object",
         "required": [
@@ -1867,6 +1999,49 @@
             "$ref": "#/components/schemas/Pagination"
           }
         }
+      },
+      "AdminOrderItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OrderItem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "estimatedCost"
+            ],
+            "properties": {
+              "estimatedCost": {
+                "type": "string",
+                "nullable": true,
+                "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+                "description": "ADMIN ONLY estimated internal line cost snapshot."
+              }
+            }
+          }
+        ]
+      },
+      "AdminOrder": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Order"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/AdminOrderItem"
+                }
+              }
+            }
+          }
+        ]
       },
       "PaymentAttempt": {
         "type": "object",
@@ -3435,6 +3610,118 @@
         }
       }
     },
+    "/products": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "List active products with variants",
+        "operationId": "listProducts",
+        "security": [],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published products only; variants omit unitCost",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{id}": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Get published product and variants",
+        "operationId": "getProduct",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active product detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found or unpublished",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/categories": {
       "get": {
         "tags": [
@@ -4985,6 +5272,114 @@
       }
     },
     "/orders": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Checkout browser cart and create catalog order",
+        "operationId": "createCatalogOrder",
+        "description": "Creates a CATALOG order from variantId+quantity cart lines. Only IN_STOCK variants are accepted. Server applies SYP price snapshots and fixed shippingFee. Stock is checked but not reserved. Requires authenticated CUSTOMER session and Idempotency-Key.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCatalogOrderInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay of an already-created order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or duplicate variantIds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified CUSTOMER session and CSRF token are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product variant not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Insufficient stock, variant not orderable, or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "Orders"
@@ -5119,6 +5514,361 @@
           },
           "404": {
             "description": "Order not found or inaccessible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Cancel my unpaid order",
+        "operationId": "cancelMyUnpaidOrder",
+        "description": "Only the owner may cancel, and only while PENDING_PAYMENT.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelOrderInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A verified CUSTOMER session and CSRF token are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found or inaccessible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Order is not in PENDING_PAYMENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/orders": {
+      "get": {
+        "tags": [
+          "Admin - Orders"
+        ],
+        "summary": "List all orders for fulfillment",
+        "operationId": "adminListOrders",
+        "description": "Requires authenticated ADMIN session. Optional status filter.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING_PAYMENT",
+                "CONFIRMED",
+                "IN_PROGRESS",
+                "READY_FOR_DELIVERY",
+                "SHIPPED",
+                "DELIVERED",
+                "CANCELLED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated admin orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrderList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated user lacks ADMIN role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/orders/{id}": {
+      "get": {
+        "tags": [
+          "Admin - Orders"
+        ],
+        "summary": "Get any order for fulfillment",
+        "operationId": "adminGetOrder",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Admin order view with estimatedCost",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrder"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated user lacks ADMIN role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Admin - Orders"
+        ],
+        "summary": "Advance fulfillment status",
+        "operationId": "adminAdvanceOrder",
+        "description": "ADMIN transitions CONFIRMED→IN_PROGRESS→READY_FOR_DELIVERY→SHIPPED→DELIVERED. When every purchased item is IN_STOCK, CONFIRMED→READY_FOR_DELIVERY is allowed. PENDING_PAYMENT cancellation is customer-only.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminOrderStatusInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated admin order view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated user lacks ADMIN role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid status transition for the current order state",
             "content": {
               "application/json": {
                 "schema": {
