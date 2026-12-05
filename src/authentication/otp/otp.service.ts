@@ -1,6 +1,4 @@
 import { randomInt } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
-import { MailerService } from '@nestjs-modules/mailer';
 import {
   BadRequestException,
   ConflictException,
@@ -17,6 +15,7 @@ import {
   renderOtpEmailHtml,
   renderOtpEmailText,
 } from './otp-email.template.js';
+import { OtpMailDeliveryService } from './otp-mail-delivery.service.js';
 
 export interface OtpMessage {
   message: string;
@@ -28,11 +27,10 @@ export class OtpService {
   private readonly otpTtlMs = 10 * 60 * 1000;
   private readonly resendCooldownMs = 60_000;
   private readonly otpSaltRounds = 10;
-  private readonly mailDeadlineMs = 15_000;
 
   constructor(
     private readonly usersService: UsersService,
-    private readonly mailerService: MailerService,
+    private readonly mailDelivery: OtpMailDeliveryService,
   ) {}
 
   /**
@@ -57,28 +55,17 @@ export class OtpService {
     const otp = this.generateOtp();
     const otpHash = await bcrypt.hash(otp, this.otpSaltRounds);
     const expiresInMinutes = this.otpTtlMs / 60_000;
-    const deadline = new AbortController();
-
     try {
-      await Promise.race([
-        this.mailerService.sendMail({
-          to: email,
-          subject: 'Your verification code',
-          text: renderOtpEmailText(otp, expiresInMinutes),
-          html: renderOtpEmailHtml(otp, expiresInMinutes),
-        }),
-        delay(this.mailDeadlineMs, undefined, { signal: deadline.signal }).then(
-          () => {
-            throw new Error('OTP mail delivery timed out');
-          },
-        ),
-      ]);
+      await this.mailDelivery.send({
+        to: email,
+        subject: 'Your verification code',
+        text: renderOtpEmailText(otp, expiresInMinutes),
+        html: renderOtpEmailHtml(otp, expiresInMinutes),
+      });
     } catch {
       throw new ServiceUnavailableException(
         'The verification email could not be sent. Request a new OTP.',
       );
-    } finally {
-      deadline.abort();
     }
     return otpHash;
   }

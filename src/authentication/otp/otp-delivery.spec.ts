@@ -1,5 +1,6 @@
 import type { MailerService } from '@nestjs-modules/mailer';
 import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { FindOperator, type FindOptionsWhere, type Repository } from 'typeorm';
 import {
@@ -13,6 +14,7 @@ import {
 } from 'vitest';
 import type { User } from '../../users/user.entity.js';
 import { UsersService } from '../../users/users.service.js';
+import { OtpMailDeliveryService } from './otp-mail-delivery.service.js';
 import { OtpService } from './otp.service.js';
 
 function deferred() {
@@ -25,7 +27,10 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function issuanceHarness(otp: string | null) {
+function issuanceHarness(
+  otp: string | null,
+  config = new ConfigService({ MAIL_PROVIDER: 'smtp' }),
+) {
   const clock = { now: Date.now() };
   const row = {
     id: 'user-id',
@@ -142,9 +147,10 @@ function issuanceHarness(otp: string | null) {
   const sendMail = vi
     .fn<(options: { to: string; text: string }) => Promise<void>>()
     .mockResolvedValue(undefined);
-  const service = new OtpService(new UsersService(repository), {
+  const mailDelivery = new OtpMailDeliveryService(config, {
     sendMail,
   } as unknown as MailerService);
+  const service = new OtpService(new UsersService(repository), mailDelivery);
   return {
     clock,
     row,
@@ -167,6 +173,7 @@ describe('OTP email issuance', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('activates a successful resend and starts cooldown at activation', async () => {
@@ -216,6 +223,33 @@ describe('OTP email issuance', () => {
     await harness.waitForIdle();
     expect(harness.sendMail).toHaveBeenCalledTimes(2);
     expect(harness.row.otp).not.toBe(oldHash);
+  });
+
+  it('activates a hosted OTP only after Apps Script confirms delivery', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ ok: false }))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal('fetch', fetch);
+    const harness = issuanceHarness(
+      null,
+      new ConfigService({
+        MAIL_PROVIDER: 'apps_script',
+        MAIL_APPS_SCRIPT_URL: 'https://script.google.com/macros/s/demo-id/exec',
+        MAIL_APPS_SCRIPT_SECRET: 'ab'.repeat(32),
+      }),
+    );
+
+    await expect(harness.issueInitial()).rejects.toMatchObject({ status: 503 });
+    expect(harness.row.otp).toBeNull();
+    expect(harness.row.otpExpiresAt).toBeNull();
+
+    await harness.issueInitial();
+    expect(harness.row.otp).toEqual(expect.any(String));
+    expect(harness.row.otpExpiresAt?.getTime()).toBe(
+      harness.clock.now + 600_000,
+    );
+    expect(harness.sendMail).not.toHaveBeenCalled();
   });
 
   it('allows only one delivery while concurrent resends overlap', async () => {
