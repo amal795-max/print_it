@@ -4,6 +4,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ILike } from 'typeorm';
+// @ts-expect-error The standalone Node CLI uses JavaScript modules.
+import { catalog } from '../../demo/catalog-data.mjs';
 import type { ProductVariant } from '../product-variants/product-variant.entity.js';
 import type { ProductImagesService } from '../product-images/product-images.service.js';
 import type { ProductVariantsService } from '../product-variants/product-variants.service.js';
@@ -273,5 +276,34 @@ describe('ProductsService', () => {
     await expect(service.getPublished(savedProduct.id)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('passes Arabic phrases from the demo copy to published catalog search', async () => {
+    const [{ title, description }] = catalog(20) as Pick<
+      Product,
+      'title' | 'description'
+    >[];
+    productRepository.findAndCount.mockResolvedValue([
+      [Object.assign({}, savedProduct, { title, description, isActive: true })],
+      1,
+    ]);
+
+    for (const term of ['حامل هاتف', 'متابعة الإشعارات']) {
+      expect(`${title} ${description}`).toContain(term);
+      const result = await service.listPublished({
+        page: 1,
+        limit: 20,
+        search: ` ${term} `,
+      });
+      expect(productRepository.findAndCount).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: [
+            { isActive: true, title: ILike(`%${term}%`) },
+            { isActive: true, description: ILike(`%${term}%`) },
+          ],
+        }),
+      );
+      expect(result.data[0]).toMatchObject({ title, description });
+    }
   });
 });

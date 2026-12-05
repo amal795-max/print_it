@@ -20,158 +20,217 @@ const categories = {
   },
 };
 
-// Each family has four use cases and five dimensional options for each case.
+// Keep the English family name for the existing image ownership marker.
 const families = [
   [
     'phone-stand',
     'Phone Stand',
+    'حامل هاتف',
     'desk',
     18000,
-    '55 mm cradle width',
+    55,
     5,
+    (size) => `عرض قاعدة الإسناد ${size} مم`,
     [
-      ['Portrait', 'Keeps a phone upright for calls and notifications.'],
-      ['Charging', 'Leaves a slot under the cradle for a charging plug.'],
-      ['Landscape', 'Supports sideways viewing on a kitchen counter.'],
-      ['Low Angle', 'Holds the screen at a shallow angle for tapping.'],
+      [
+        'عمودي',
+        'يثبت الهاتف بوضع عمودي لتسهيل إجراء المكالمات ومتابعة الإشعارات.',
+      ],
+      [
+        'بفتحة للشحن',
+        'يترك فتحة أسفل الهاتف لتمرير سلك الشحن أثناء الاستخدام.',
+      ],
+      [
+        'أفقي',
+        'يسند الهاتف بالعرض لمشاهدة مقطع أو متابعة وصفة على طاولة المطبخ.',
+      ],
+      [
+        'بزاوية منخفضة',
+        'يسند الهاتف بزاوية مائلة قليلا لتسهيل لمس الشاشة على المكتب.',
+      ],
     ],
   ],
   [
     'cable-organizer',
     'Cable Organizer',
+    'منظم كابلات',
     'desk',
     9500,
-    '3 cable channels',
+    3,
     1,
+    (size) => `عدد القنوات ${size}، والعرض التصميمي ${size * 10} مم`,
     [
-      ['Desk Edge', 'Routes charging leads along a worktop edge.'],
-      ['Flat Base', 'Keeps loose cables aligned on a shelf.'],
-      ['Label Slot', 'Makes similar leads easy to identify with paper labels.'],
-      ['Wide Spacing', 'Separates thicker braided leads at a shared charger.'],
+      ['لحافة المكتب', 'يرتب كابلات الشحن على امتداد حافة سطح العمل.'],
+      ['بقاعدة مسطحة', 'يجمع الكابلات المتفرقة في صف واحد على الرف.'],
+      ['بفتحات للملصقات', 'يتيح وضع ملصقات ورقية لتمييز الكابلات المتشابهة.'],
+      [
+        'بقنوات متباعدة',
+        'يفصل الكابلات المجدولة السميكة عند استخدام شاحن مشترك.',
+      ],
     ],
   ],
   [
     'cabinet-handle',
     'Cabinet Handle',
+    'مقبض خزانة',
     'parts',
     14500,
-    '64 mm screw spacing',
+    64,
     16,
+    (size) => `المسافة بين البرغيين ${size} مم`,
     [
-      ['Rounded', 'Soft edges provide a comfortable grip on a drawer.'],
-      ['Arch', 'The raised bow leaves extra room for fingers.'],
       [
-        'Low Profile',
-        'The shallow pull suits a cabinet with limited clearance.',
+        'بحواف مستديرة',
+        'يوفر قبضة مريحة لفتح درج الخزانة بفضل حوافه المستديرة.',
       ],
-      ['Ribbed', 'A textured grip helps on frequently opened doors.'],
+      ['مقوس', 'يترك التقوس مساحة إضافية للأصابع عند سحب الباب.'],
+      ['قليل البروز', 'يناسب باب خزانة في مكان ضيق بفضل بروزه البسيط.'],
+      [
+        'بسطح محزز',
+        'تساعد الحزوز على إمساك المقبض عند فتح الأبواب كثيرة الاستخدام.',
+      ],
     ],
   ],
   [
     'pen-holder',
     'Pen Holder',
+    'حامل أقلام',
     'desk',
     16500,
-    '65 mm body height',
+    65,
     10,
+    (size) => `الارتفاع ${size} مم`,
     [
-      ['Single Cup', 'Groups pencils and markers in one open compartment.'],
-      ['Divided', 'Keeps fine liners apart from thicker markers.'],
-      ['Sloped Rim', 'Exposes short pencils for easier retrieval.'],
-      ['Broad Base', 'Adds stability for taller pens and brushes.'],
+      ['بحجرة واحدة', 'يجمع أقلام الرصاص وأقلام التلوين في حجرة مفتوحة.'],
+      ['بحجرات منفصلة', 'يفصل أقلام التخطيط الرفيعة عن أقلام التلوين العريضة.'],
+      ['بحافة مائلة', 'تكشف الحافة المائلة الأقلام القصيرة لتسهيل التقاطها.'],
+      [
+        'بقاعدة عريضة',
+        'تساعد القاعدة العريضة على تثبيت الأقلام الطويلة وفراشي الرسم.',
+      ],
     ],
   ],
   [
     'geometric-planter',
     'Geometric Planter',
+    'غطاء أصيص',
     'home',
     23000,
-    '70 mm opening',
+    70,
     10,
+    (size) => `عرض الفتحة ${size} مم`,
     [
-      ['Faceted', 'Displays a small nursery pot inside an angled sleeve.'],
-      ['Hexagonal', 'Fits neatly beside matching pots on a windowsill.'],
-      ['Tapered', 'A narrow base leaves space on a crowded shelf.'],
-      ['Low Bowl', 'A shallow silhouette frames a small succulent pot.'],
+      [
+        'بأوجه هندسية',
+        'يغطي أصيص المشتل الصغير بغلاف ذي أوجه هندسية للعرض داخل المنزل.',
+      ],
+      [
+        'سداسي',
+        'يناسب ترتيب الأصص الصغيرة المتشابهة بجانب بعضها على حافة النافذة.',
+      ],
+      ['بقاعدة ضيقة', 'توفر قاعدته الضيقة مساحة إضافية على الرف المزدحم.'],
+      [
+        'بشكل وعاء ضحل',
+        'يحيط بأصيص صغير للنباتات العصارية مع إبقاء النبتة ظاهرة.',
+      ],
     ],
   ],
   [
     'desk-organizer',
     'Desk Organizer',
+    'منظم مكتب',
     'desk',
     29000,
-    '110 mm tray width',
+    110,
     20,
+    (size) => `عرض الصينية ${size} مم`,
     [
-      ['Everyday Tray', 'Collects keys and small desk accessories.'],
-      ['Two Bay', 'Separates clips from spare leads and adapters.'],
-      ['Card Slot', 'Keeps reference cards visible beside a shallow tray.'],
-      ['Long Pocket', 'Provides a separate recess for pens and a short ruler.'],
+      ['بصينية مفتوحة', 'يجمع المفاتيح ولوازم المكتب الصغيرة في مكان واحد.'],
+      ['بحجرتين', 'يفصل مشابك الورق عن الكابلات الاحتياطية والمحولات.'],
+      ['بفتحة للبطاقات', 'يبقي بطاقات الملاحظات ظاهرة إلى جانب صينية ضحلة.'],
+      ['بحجرة طويلة', 'يخصص حجرة للأقلام والمسطرة القصيرة.'],
     ],
   ],
   [
     'adjustable-stand',
     'Adjustable Device Stand',
+    'حامل أجهزة قابل للتعديل',
     'desk',
     36000,
-    '90 mm support width',
+    90,
     10,
+    (size) => `عرض مسند الجهاز ${size} مم`,
     [
-      ['Reading', 'Offers several positions for viewing a small device.'],
-      ['Worktop', 'Raises a recipe screen above a work surface.'],
-      ['Cable Access', 'Leaves space along the bottom edge for a plug.'],
-      ['Extended Feet', 'Spreads the footprint for a wider device.'],
+      ['للقراءة', 'يتيح ضبط زاوية جهاز صغير لتسهيل القراءة.'],
+      ['لسطح العمل', 'يرفع شاشة عرض الوصفة عن سطح العمل في المطبخ.'],
+      [
+        'بمساحة لكابل الشحن',
+        'يترك مساحة عند الحافة السفلية لتوصيل كابل الشحن.',
+      ],
+      ['بأرجل ممتدة', 'توسع الأرجل الممتدة قاعدة الحامل لإسناد جهاز أعرض.'],
     ],
   ],
   [
     'spur-gear',
     'Spur Gear',
+    'ترس مستقيم الأسنان',
     'parts',
     12000,
-    '18 teeth',
+    18,
     2,
+    (size) => `عدد الأسنان ${size}، وقطر دائرة القسمة ${size} مم`,
     [
-      ['Plain Bore', 'A module-1 gear for a low-load classroom mechanism.'],
+      ['بثقب دائري', 'يناسب آلية تعليمية خفيفة الحمل، ومعامل أسنانه 1 مم.'],
       [
-        'Hubbed',
-        'An extended hub makes the gear easier to handle in a prototype.',
+        'بمحور بارز',
+        'يسهل المحور البارز إمساك الترس عند تركيبه في نموذج أولي، ومعامل أسنانه 1 مم.',
       ],
       [
-        'Flat Bore',
-        'A flat in the bore locates the gear on a matching demo shaft.',
+        'بثقب ذي جانب مسطح',
+        'يساعد الجانب المسطح على تثبيت الترس على عمود مطابق في نموذج عرض، ومعامل أسنانه 1 مم.',
       ],
       [
-        'Thin Face',
-        'A slim gear fits a compact low-load demonstration assembly.',
+        'بسماكة صغيرة',
+        'يناسب تركيبات العرض الصغيرة ذات الحمل الخفيف، ومعامل أسنانه 1 مم.',
       ],
     ],
   ],
   [
     'wall-hook',
     'Wall Hook',
+    'خطاف جداري',
     'home',
     10500,
-    '25 mm projection',
+    25,
     5,
+    (size) => `البروز عن الجدار ${size} مم`,
     [
-      ['Single Peg', 'Holds a lightweight key ring near an entryway.'],
-      ['Deep Lip', 'A raised end retains a small hanging loop.'],
-      ['Rounded Tip', 'The curved tip suits lightweight fabric loops.'],
-      ['Wide Base', 'A broad mounting face suits a flat display panel.'],
+      ['مفرد', 'يعلق حلقة مفاتيح خفيفة قرب مدخل المنزل.'],
+      [
+        'بطرف مرتفع',
+        'يساعد الطرف المرتفع على إبقاء حلقة تعليق صغيرة في مكانها.',
+      ],
+      ['بطرف مستدير', 'يناسب تعليق الحلقات القماشية الخفيفة.'],
+      ['بقاعدة عريضة', 'توفر قاعدته العريضة مساحة تثبيت على لوح عرض مسطح.'],
     ],
   ],
   [
     'spiral-lamp-shade',
     'Spiral Lamp Shade',
+    'غطاء مصباح حلزوني',
     'home',
     41000,
-    '100 mm shade diameter',
+    100,
     15,
+    (size) => `قطر الغطاء ${size} مم`,
     [
-      ['Open Twist', 'An open spiral displays a low-heat LED accent light.'],
-      ['Fine Ribs', 'Closely spaced ribs soften the shape of an LED display.'],
-      ['Wide Flutes', 'Broad flutes make the spiral pattern easy to see.'],
-      ['Short Profile', 'A shallow shade suits a compact LED demonstration.'],
+      ['بلفائف مفتوحة', 'يظهر مصدر ضوء LED منخفض الحرارة ضمن إضاءة للزينة.'],
+      ['بضلوع رفيعة', 'تعطي الضلوع المتقاربة غطاء إضاءة LED شكلا ناعما.'],
+      [
+        'بأخاديد عريضة',
+        'تبرز الأخاديد العريضة النمط الحلزوني عند عرض إضاءة LED.',
+      ],
+      ['قليل الارتفاع', 'يناسب عرضه مع إضاءة LED صغيرة في مساحة محدودة.'],
     ],
   ],
 ];
@@ -184,17 +243,25 @@ export { combination };
 
 export function catalog(count) {
   return Array.from({ length: count }, (_, index) => {
-    const [family, name, group, basePrice, dimension, step, styles] =
-      families[index % families.length];
+    const [
+      family,
+      imageName,
+      name,
+      group,
+      basePrice,
+      size,
+      step,
+      measure,
+      styles,
+    ] = families[index % families.length];
     const variation = Math.floor(index / families.length);
     const [style, use] = styles[variation % styles.length];
-    const [size, ...units] = dimension.split(' ');
-    const measured = [
-      Number(size) + Math.floor(variation / styles.length) * step,
-      ...units,
-    ].join(' ');
+    const measured = measure(
+      size + Math.floor(variation / styles.length) * step,
+    );
     const key = `PI-DEMO-${family.toUpperCase()}-${String(variation + 1).padStart(2, '0')}`;
-    const title = `${style} ${name} · ${measured} [${key}]`;
+    const marker = `[Print It catalog demo v1: ${key}]`;
+    const title = `${name} ${style} · ${measured} [${key}]`;
     const variants = [
       ['PETG', 'Charcoal'],
       ['PETG', 'Light Gray'],
@@ -203,11 +270,11 @@ export function catalog(count) {
 
     return {
       key,
-      marker: `[Print It catalog demo v1: ${key}]`,
+      marker,
       family,
       title,
-      description: `${use} This 3D-printed demo model has ${measured}. Image illustrates the product family.\n\n[Print It catalog demo v1: ${key}]`,
-      altText: `${name} demo illustration [${key}]`,
+      description: `${use} نموذج مطبوع بتقنية الطباعة ثلاثية الأبعاد للعرض. ${measured}. الصورة توضيحية لهذا النوع من المنتجات.\n\n${marker}`,
+      altText: `${imageName} demo illustration [${key}]`,
       category: categories[group],
       variants: variants.map(([material, color], option) => ({
         sku: `${key}-${material}-${color.replaceAll(' ', '-').toUpperCase()}`,

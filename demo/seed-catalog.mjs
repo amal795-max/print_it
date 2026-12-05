@@ -4,10 +4,11 @@ import { catalog, combination, counts, loadAssets } from './catalog-data.mjs';
 import { CatalogHttp, targetOrigin } from './catalog-http.mjs';
 
 const usage = `Usage: npm run seed:catalog -- [--count 20|50|100|200] [--base-url ORIGIN]
-       [--repair-media] [--apply] [--confirm-remote ORIGIN]
+       [--localize-arabic | --repair-media] [--apply] [--confirm-remote ORIGIN]
 
 Reads PRINT_IT_ADMIN_EMAIL and PRINT_IT_ADMIN_PASSWORD from the shell environment.
 Default: authenticated dry-run against http://localhost:3002 with 100 products.
+Arabic localization updates only titles and descriptions of existing seed products.
 Media repair checks all managed products unless --count selects a smaller prefix.`;
 
 export function options(args) {
@@ -16,6 +17,7 @@ export function options(args) {
     options: {
       count: { type: 'string' },
       'base-url': { type: 'string', default: 'http://localhost:3002' },
+      'localize-arabic': { type: 'boolean' },
       'repair-media': { type: 'boolean' },
       apply: { type: 'boolean' },
       'confirm-remote': { type: 'string' },
@@ -25,6 +27,9 @@ export function options(args) {
   if (values.help) return { help: true };
   if (values.count !== undefined && !counts.includes(values.count)) {
     throw new Error('--count must be 20, 50, 100 or 200');
+  }
+  if (values['localize-arabic'] && values['repair-media']) {
+    throw new Error('Run --localize-arabic and --repair-media separately');
   }
   const target = targetOrigin(values['base-url']);
   if (
@@ -38,6 +43,7 @@ export function options(args) {
     ...target,
     count: Number(values.count ?? (values['repair-media'] ? 200 : 100)),
     apply: values.apply ?? false,
+    localize: values['localize-arabic'] ?? false,
     repair: values['repair-media'] ?? false,
   };
 }
@@ -97,6 +103,50 @@ function findExisting(definition, products) {
   throw new Error(
     `Ambiguous or unowned catalog identifier ${definition.key}. Review the matching records first.`,
   );
+}
+
+async function localizeArabic(http, plans, report) {
+  for (const { definition, product } of plans) {
+    if (!product) {
+      report(`${definition.key}: absent; skipped`);
+      continue;
+    }
+    const { title, description } = definition;
+    if (product.title === title && product.description === description)
+      continue;
+
+    report(`${definition.key}: update title and description to Arabic`);
+    if (!http.apply) continue;
+
+    const path = `/admin/products/${encodeURIComponent(product.id)}`;
+    const current = await http.api(path);
+    if (current.id !== product.id || !ownsProduct(current, definition)) {
+      throw new Error(
+        `Product ownership changed for ${definition.key}. Rerun.`,
+      );
+    }
+    if (current.title === title && current.description === description)
+      continue;
+    if (
+      current.title !== product.title ||
+      current.description !== product.description
+    ) {
+      throw new Error(`Product copy changed for ${definition.key}. Rerun.`);
+    }
+    const updated = await http.api(path, {
+      method: 'PATCH',
+      json: { title, description },
+    });
+    if (
+      updated.id !== product.id ||
+      updated.title !== title ||
+      updated.description !== description
+    ) {
+      throw new Error(
+        `Could not verify Arabic copy for ${definition.key}. Rerun.`,
+      );
+    }
+  }
 }
 
 function missingVariants(definition, product, skuOwners) {
@@ -329,9 +379,14 @@ export async function run(args, env, report = console.log) {
     );
 
   const definitions = catalog(settings.count);
-  const assets = await loadAssets(definitions);
+  const assets = settings.localize ? undefined : await loadAssets(definitions);
+  const action = settings.localize
+    ? 'Arabic localization'
+    : settings.repair
+      ? 'media repair'
+      : 'catalog seed';
   report(
-    `${settings.apply ? 'Apply' : 'Dry-run'} ${settings.repair ? 'media repair' : 'catalog seed'} on ${settings.origin}`,
+    `${settings.apply ? 'Apply' : 'Dry-run'} ${action} on ${settings.origin}`,
   );
   const http = new CatalogHttp({ ...settings, report });
   await http.login(email, password);
@@ -340,7 +395,9 @@ export async function run(args, env, report = console.log) {
     definition,
     product: findExisting(definition, products),
   }));
-  if (settings.repair) {
+  if (settings.localize) {
+    await localizeArabic(http, plans, report);
+  } else if (settings.repair) {
     await repair(http, plans, assets, report);
   } else {
     const skuOwners = new Map(

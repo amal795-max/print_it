@@ -30,6 +30,26 @@ Seed counts are 20, 50, 100 (default), and 200. Each larger count extends the sa
 
 Rerun with the same target and count after an interrupted request. Existing products and matching variants keep their IDs, prices, and current stock. Separate media repair handles stale image records. Manually created matching titles, reserved identifiers with ambiguous ownership, or conflicting SKUs and specifications stop the run and require operator review. Run one writer per backend and avoid concurrent edits of managed records. The current API checks product title availability without a database uniqueness constraint or an idempotency key for creation. Requests run serially, with remote pacing and bounded retries on HTTP 429. Timeouts and other ambiguous write failures stop the run so the next run can inspect current state.
 
+## Localize the existing 20 products and expand to 100
+
+Use the same backend for both stages. These commands target the hosted demo. For a local backend on the default port, omit `--base-url "$RENDER_ORIGIN"` and `--confirm-remote "$RENDER_ORIGIN"`.
+
+```bash
+RENDER_ORIGIN=https://print-it-g3bv.onrender.com
+
+# Preview and apply Arabic copy to the existing 20 products
+npm run seed:catalog -- --base-url "$RENDER_ORIGIN" --count 20 --localize-arabic
+npm run seed:catalog -- --base-url "$RENDER_ORIGIN" --count 20 --localize-arabic --apply --confirm-remote "$RENDER_ORIGIN"
+
+# Preview and complete a 100-product seed with Arabic copy on new products
+npm run seed:catalog -- --base-url "$RENDER_ORIGIN" --count 100
+npm run seed:catalog -- --base-url "$RENDER_ORIGIN" --count 100 --apply --confirm-remote "$RENDER_ORIGIN"
+```
+
+`--localize-arabic` selects existing products by their title identifier and description ownership marker. It skips missing products and copy that already matches. Apply sends only the title and description to the Admin Product PATCH endpoint, preserving product and variant IDs, publication status, categories, existing images, prices, stock, and historical orders. Rerun the same command after an interruption. Keep the identifiers and markers in the Arabic copy so the seed and media repair can still find these products. Run localization and media repair separately.
+
+The normal seed creates new drafts with Arabic titles and descriptions and completes any unfinished seed drafts in the selected range. Review the expansion dry-run for any pending work on the existing 20 before applying.
+
 ## Recover media after a restart, spin-down, or redeploy
 
 ```bash
