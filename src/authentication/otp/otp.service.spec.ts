@@ -1,7 +1,7 @@
-import type { MailerService } from '@nestjs-modules/mailer';
 import * as bcrypt from 'bcrypt';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UsersService } from '../../users/users.service.js';
+import type { OtpMailDeliveryService } from './otp-mail-delivery.service.js';
 import { OtpService } from './otp.service.js';
 
 describe('OtpService verification', () => {
@@ -12,7 +12,7 @@ describe('OtpService verification', () => {
   };
   const service = new OtpService(
     usersService as unknown as UsersService,
-    {} as MailerService,
+    {} as OtpMailDeliveryService,
   );
   let otpHash: string;
 

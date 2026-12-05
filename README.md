@@ -59,6 +59,7 @@ SESSION_SECRET=
 SESSION_STORE=redis
 REDIS_HOST=localhost
 REDIS_PORT=6379
+MAIL_PROVIDER=smtp
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_USER=
@@ -77,6 +78,8 @@ Runtime URLs default to:
 - Swagger JSON: `http://localhost:3002/api/docs-json`
 
 Unsafe requests require the session cookie and `X-CSRF-Token` from `GET /api/v1/auth/csrf-token`. Login regenerates the session, so fetch a new token after login. The `CSRF_DISABLED=true` or `1` override applies only in `development` or `test`.
+
+For OTP delivery on Render Free, see the [Apps Script setup and SMTP rollback guide](integrations/apps-script/README.md).
 
 ## Verification
 

@@ -20,6 +20,7 @@ import { parse } from 'yaml';
 import { AdminController } from './authentication/admin.controller.js';
 import { AuthenticationController } from './authentication/authentication.controller.js';
 import { AuthenticationService } from './authentication/authentication.service.js';
+import { OtpMailDeliveryService } from './authentication/otp/otp-mail-delivery.service.js';
 import { OtpService } from './authentication/otp/otp.service.js';
 import { UserRole } from './authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from './config/session.config.js';
@@ -116,6 +117,11 @@ describe('HTTP API v1 Auth', () => {
       providers: [
         AuthenticationService,
         OtpService,
+        OtpMailDeliveryService,
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({ MAIL_PROVIDER: 'smtp' }),
+        },
         { provide: UsersService, useValue: users },
         { provide: MailerService, useValue: { sendMail } },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
