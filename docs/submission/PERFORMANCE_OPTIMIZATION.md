@@ -24,7 +24,7 @@ PRINT_IT_E2E_PG_PORT=55439 PRINT_IT_PERF_ORIGIN=http://127.0.0.1:3303 \
   npm run test:e2e -- test/catalog-performance.e2e-spec.ts --silent=false --reporter=default
 ```
 
-The command prints a JSON summary. The runner binds its own app to the explicit IPv4 loopback origin and drops its database when done. It uses a direct HTTP client with a single connection. The run measures one warmed local fixture with both client and server on the same host. Search, media downloads, concurrent throughput, resource use, query plans, cold starts, and hosted latency remain unmeasured.
+The command prints a JSON summary. The runner binds its own app to the explicit IPv4 loopback origin and drops its database when done. It uses a direct HTTP client with a single connection. The run measures one warmed local fixture with both client and server on the same host. The standard GitHub Actions workflow skips this opt-in case. Search, media downloads, concurrent load and throughput, resource use, query plans, cold starts, and hosted latency remain unmeasured. [CI workflow and evidence](CI_CD.md)
 
 ## Implemented design choices
 

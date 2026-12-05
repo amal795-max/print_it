@@ -13,10 +13,11 @@ export PRINT_IT_ADMIN_EMAIL PRINT_IT_ADMIN_PASSWORD
 
 ```bash
 # Inspect the local catalog and preview a 20-product seed
-npm run seed:catalog -- --count 20
+LOCAL_BACKEND_ORIGIN=http://localhost:3003
+npm run seed:catalog -- --base-url "$LOCAL_BACKEND_ORIGIN" --count 20
 
-# Apply locally on the backend configured for port 3002
-npm run seed:catalog -- --count 20 --apply
+# Apply to the local backend
+npm run seed:catalog -- --base-url "$LOCAL_BACKEND_ORIGIN" --count 20 --apply
 
 # After final deployment, preview and confirm an explicit origin for Render
 RENDER_ORIGIN=https://print-it-g3bv.onrender.com
@@ -24,7 +25,7 @@ npm run seed:catalog -- --base-url "$RENDER_ORIGIN" --count 100
 npm run seed:catalog -- --base-url "$RENDER_ORIGIN" --count 100 --apply --confirm-remote "$RENDER_ORIGIN"
 ```
 
-The default target is `http://localhost:3002`, as configured in the root README's example. Set `--base-url` to the actual origin if your port differs. All remote targets require HTTPS. Dry-runs create an administrator login session and use read requests for Catalog inspection. Catalog mutations require `--apply`. Remote mutations additionally require the exact origin in `--confirm-remote`.
+The CLI defaults to `http://localhost:3002`. The backend setup uses port `3003`, so pass `--base-url http://localhost:3003` for that setup. All remote targets require HTTPS. Dry-runs create an administrator login session and use read requests for Catalog inspection. Catalog mutations require `--apply`. Remote mutations additionally require the exact origin in `--confirm-remote`. [Backend setup](../README.md#local-setup)
 
 Seed counts are 20, 50, 100 (default), and 200. Each larger count extends the same catalog. The CLI scans all Admin Product pages and reuses compatible active categories, creating only missing demo groupings. It uses the product identifier in the title and ownership marker in the description, deterministic variant SKUs, and an exact image alt-text marker. Keep these markers on managed records and reserve them for this tool. The seed uses the ten local illustrative WebPs, two or three active in-stock variants per new product, and decimal SYP prices and costs. The server assigns the SYP currency. A draft is published once it has an active variant and verified seed media.
 
@@ -32,7 +33,7 @@ Rerun with the same target and count after an interrupted request. Existing prod
 
 ## Localize the existing 20 products and expand to 100
 
-Use the same backend for both stages. These commands target the hosted demo. For a local backend on the default port, omit `--base-url "$RENDER_ORIGIN"` and `--confirm-remote "$RENDER_ORIGIN"`.
+Use the same backend for both stages. These commands target the hosted demo. For the local setup, use `--base-url http://localhost:3003` in each command and omit `--confirm-remote`.
 
 ```bash
 RENDER_ORIGIN=https://print-it-g3bv.onrender.com
