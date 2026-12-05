@@ -23,12 +23,12 @@
 | **Deployed (Render)** | `https://print-it-g3bv.onrender.com/api/v1` | https://print-it-g3bv.onrender.com/api/docs |
 | Local | `http://localhost:3003/api/v1` | `http://localhost:3003/api/docs` |
 
-للربط مع الفرونت استخدموا رابط Render أعلاه ما لم تعملوا ضد سيرفر محلي.
+للتطوير المحلي يستخدم الباك إند المنفذ `3003`، وواجهة العميل `3002`، ولوحة الإدارة `3001`. لتوجيه واجهة العميل إلى الباك إند المحلي اضبطوا `VITE_PROXY_TARGET=http://localhost:3003` في إعدادات واجهة العميل. [إعدادات التشغيل والمستودعات](../../README.md#project-repositories)
 
 ### Session + Cookies
 - المصادقة **Session Cookie** (`sid`)، ليست JWT في Local Storage.
 - كل الطلبات: `credentials: 'include'`.
-- CORS يعتمد `FRONTEND_URL` في `.env` السيرفر (محلياً غالباً `http://localhost:3002` أو `3001`). استخدموا **نفس** الـhostname (`localhost` ≠ `127.0.0.1`).
+- يسمح السيرفر بأصل واحد عبر `FRONTEND_URL`. مثال التشغيل المحلي يضبطه على `http://localhost:3002` لواجهة العميل، والقيمة الافتراضية هي `http://localhost:3001`. استخدموا `localhost` في عنوانَي الواجهة والباك إند.
 
 ### CSRF (إجباري على الكتابة في الإنتاج)
 1. `GET /auth/csrf-token` → `{ csrfToken }`
@@ -145,9 +145,10 @@ flowchart LR
 | `GET /categories`, `GET /products`, `GET /products/{id}` | نعم | نعم |
 | Admin catalog (products/variants/images) | نعم | نعم |
 | Custom requests + quotes | نعم | نعم |
-| `POST/GET/PATCH /orders` + payments | نعم | نعم |
+| `POST/GET/PATCH /orders` وقراءة محاولات الدفع | نعم | نعم |
+| `POST /orders/{id}/payment-attempts` | نعم | دفع محاكى في `development` أو `test` مع `MOCK_PAYMENTS_ENABLED=true` |
 | `GET/PATCH /admin/orders` (+ list/get) | نعم | نعم |
-| Favorites `/favorites*` | نعم في العقد | **غير منفَّذ** — لا تبنوا UI عليه الآن |
+| Favorites `/favorites*` | نعم | متاح لحسابات `CUSTOMER` و`ADMIN` الموثّقة. كل حساب يدير قائمته الخاصة |
 | Reviews `/order-items/{id}/reviews`, `/products/{id}/reviews` | نعم في العقد | **غير منفَّذ** — بعد `DELIVERED` لاحقاً |
 | تاريخ حالات الطلب | مرفوض صراحة في العقد | لا يوجد endpoint للتاريخ |
 
@@ -436,19 +437,18 @@ flowchart TD
 4. Idempotency-Key منفصل لكل Checkout ولكل Payment.  
 5. تسلسل الحالات: إنشاء → دفع SUCCESS → ثم Admin advances — لا تتخطّوا الدفع.  
 6. لا تعرضوا `estimatedCost` / `unitCost` في واجهة العميل.  
-7. لا تبنوا Favorites/Reviews قبل ظهورها في Runtime Swagger.  
+7. استخدموا مسارات Favorites الموثقة في Runtime Swagger. مسارات Reviews وإعادة الطلب المخصص ما زالت ضمن العقد المستهدف.
 8. قبل الربط: قارنوا المسار مع `/api/docs` على Render أو local.
 
 ---
 
 ## 11) مراجع إضافية داخل المستودع
 
-- `docs/api/FRONTEND_AUTH_HANDOFF_AR.md` — تفاصيل Auth/CSRF/CORS  
-- `docs/api/Print_It_Frontend_Flow_Handoff_AR.md` — UX flows وصفحات مقترحة  
-- `docs/api/openapi.yaml` — العقد المستهدف الكامل  
+- [إعدادات Auth وCSRF وCORS](../../README.md#local-setup)
+- [مراجعة توافق الواجهة](../submission/API_COMPATIBILITY.md)
+- [العقد المستهدف الكامل](openapi.yaml)
 - Runtime (Render): https://print-it-g3bv.onrender.com/api/docs  
 - Runtime (local): `http://localhost:3003/api/docs`
 
 ### ملاحظة توافق العقد
-`openapi.yaml` وRuntime متوافقان على المسار الأساسي: Auth → Catalog → Orders → Mock Payment → Admin fulfillment.  
-الفجوات المعروفة للفرونت: **Favorites** و**Reviews** في العقد وليست في Runtime بعد. باقي التسلسل في هذا الملف يطابق العقد الحالي.
+يُرجع `GET /orders` قيمة `pagination.total` كعدد صحيح في التنفيذ الحالي، ويعرّفها العقد المستهدف كنص عشري عبر مخطط `Pagination` المشترك. تبقى مسارات المراجعات وإعادة الطلب المخصص ضمن العقد المستهدف. [مراجعة توافق الواجهة](../submission/API_COMPATIBILITY.md)

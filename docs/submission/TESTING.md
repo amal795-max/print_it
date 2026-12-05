@@ -40,11 +40,9 @@ The Orders list returns an integer at `pagination.total`, as described by runtim
 
 ## Submission verification
 
-The `master` baseline at `fae6f16` passed GitHub Actions `verify` and `postgres-e2e`, including the step that migrates disposable PostgreSQL 16 and runs the Favorites E2E suite. [GitHub Actions run 47551430477](https://github.com/amal795-max/print_it/actions/runs/47551430477)
+GitHub Actions ran after PR #27 merged to `master` at `bf17eee`. Both `verify` and `postgres-e2e` passed, including the step that applies the migrations and runs Favorites and Orders on disposable PostgreSQL 16. [GitHub Actions run 47574523672](https://github.com/amal795-max/print_it/actions/runs/47574523672)
 
-On 2026-12-06, branch `test/final-backend-evidence` at base `20047ec` was verified locally with Node.js 24.22.1, npm 11.19.1, Vitest 4.1.12, and native PostgreSQL 16.15 on Ubuntu 24.04.5 LTS (x86-64). PostgreSQL ran in a fresh temporary cluster bound to `127.0.0.1:55439`. The unit and HTTP suite passed 386 tests across 40 files. The PostgreSQL suite passed eight cases across Favorites and Orders, with the opt-in performance case skipped in that run. The performance case passed on its separate run. [Performance smoke evidence](PERFORMANCE_OPTIMIZATION.md)
-
-The project handoff records manual delivery confirmation for hosted Apps Script OTP and local SMTP. [Mail setup](../../integrations/apps-script/README.md)
+On 2026-12-06, PR #27 was verified locally on its evidence branch (base `20047ec`) with Node.js 24.22.1, npm 11.19.1, Vitest 4.1.12, and native PostgreSQL 16.15 on Ubuntu 24.04.5 LTS (x86-64). PostgreSQL ran in a fresh temporary cluster bound to `127.0.0.1:55439`. The unit and HTTP suite passed 386 tests across 40 files. The PostgreSQL suite passed eight cases across Favorites and Orders, with the opt-in performance case skipped in that run. The performance case passed on its separate run. [PR #27](https://github.com/amal795-max/print_it/pull/27) · [Performance smoke evidence](PERFORMANCE_OPTIMIZATION.md)
 
 | Command | Local result |
 | --- | --- |
@@ -55,6 +53,10 @@ The project handoff records manual delivery confirmation for hosted Apps Script 
 | `npm run build` | Passed. |
 | `npm run lint` | Passed with 37 existing source warnings. |
 | `git diff --check` | Passed. |
+
+## Manual OTP delivery
+
+The project handoff records delivery of a real verification email via Apps Script on Render and a separate local SMTP delivery check. The automated provider tests use controlled responses. [Mail setup](../../integrations/apps-script/README.md)
 
 ## Coverage limits
 
