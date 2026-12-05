@@ -25,6 +25,7 @@ import type { CancelOrderDto } from './dto/cancel-order.dto.js';
 import type { CreateCatalogOrderDto } from './dto/create-catalog-order.dto.js';
 import type { OrdersPageDto } from './dto/orders-page.dto.js';
 import type { ShippingAddressDto } from './dto/shipping-address.dto.js';
+import { OrderNotificationProducer } from './notifications/order-notification.producer.js';
 import { OrderItem } from './order-item.entity.js';
 import { Order, type ShippingAddressSnapshot } from './order.entity.js';
 import { assertAdminOrderTransition } from './order-status.transitions.js';
@@ -39,6 +40,7 @@ export class OrdersService {
     private readonly orderRepository: Repository<Order>,
     @InjectRepository(ProductVariant)
     private readonly variantRepository: Repository<ProductVariant>,
+    private readonly notifications: OrderNotificationProducer,
   ) {}
 
   async list(customerId: string, { page, limit }: OrdersPageDto) {
@@ -231,35 +233,42 @@ export class OrdersService {
    * PENDING_PAYMENT cancellation remains customer-only.
    */
   async advanceForAdmin(id: string, dto: AdminAdvanceOrderDto) {
-    return this.orderRepository.manager.transaction(async (manager) => {
-      const order = await manager.findOne(Order, {
-        where: { id },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!order) throw new NotFoundException('Order not found');
-
-      const items = await manager.find(OrderItem, {
-        where: { orderId: order.id },
-        relations: { review: true },
-        order: { id: 'ASC' },
-      });
-      if (items.length === 0) {
-        throw new ConflictException({
-          code: 'INVALID_STATE',
-          message: 'Order has no items to advance',
+    const { response, transition } =
+      await this.orderRepository.manager.transaction(async (manager) => {
+        const order = await manager.findOne(Order, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
         });
-      }
+        if (!order) throw new NotFoundException('Order not found');
 
-      const allItemsInStock = items.every(
-        (item) => item.fulfillmentMode === 'IN_STOCK',
-      );
-      assertAdminOrderTransition(order.status, dto.status, allItemsInStock);
+        const items = await manager.find(OrderItem, {
+          where: { orderId: order.id },
+          relations: { review: true },
+          order: { id: 'ASC' },
+        });
+        if (items.length === 0) {
+          throw new ConflictException({
+            code: 'INVALID_STATE',
+            message: 'Order has no items to advance',
+          });
+        }
 
-      order.status = dto.status;
-      order.updatedAt = new Date();
-      const saved = await manager.save(Order, order);
-      return toAdminOrderResponse(saved, items);
-    });
+        const allItemsInStock = items.every(
+          (item) => item.fulfillmentMode === 'IN_STOCK',
+        );
+        const from = order.status;
+        assertAdminOrderTransition(from, dto.status, allItemsInStock);
+
+        order.status = dto.status;
+        order.updatedAt = new Date();
+        const saved = await manager.save(Order, order);
+        return {
+          response: toAdminOrderResponse(saved, items),
+          transition: { orderId: saved.id, from, to: dto.status },
+        };
+      });
+    await this.notifications.enqueue(transition);
+    return response;
   }
 
   priceCustomOrder(quote: Pick<Quote, 'total' | 'currency'>) {

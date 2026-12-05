@@ -43,6 +43,12 @@ The command prints a JSON summary. The runner binds its own app to the explicit 
 
 The smoke run measures the current listing implementation as a whole. It provides no before/after measurements for individual choices.
 
+## Optional local background queue
+
+When enabled, the Admin fulfillment route commits the order transition in PostgreSQL, then makes a best-effort enqueue attempt on a local Redis-backed BullMQ queue. The API waits up to one second for Redis to acknowledge the job. An enqueue failure is logged and the API still returns the successful order update. A crash between commit and enqueue can lose the notification.
+
+A separate worker processes order-status notifications asynchronously and defaults to dry-run delivery. BullMQ allows up to three processing attempts for retryable failures, with exponential backoff of one second before the first retry and two seconds before the second. The local integration test used real Redis and a separate worker process, observing a delayed retry followed by dry-run completion. The listing benchmark did not measure queue latency or throughput. The queue is disabled by default, available only in local development and test, and disabled in production and on Render. [Local Redis verification](TESTING.md#optional-local-order-notification-demo)
+
 ## Known limitations
 
 - Custom Request uploads are buffered by Multer before validation.
@@ -51,7 +57,7 @@ The smoke run measures the current listing implementation as a whole. It provide
 - The demo CLI runs one request at a time, spaces remote requests, and backs off on rate limits. Seeding time depends on API latency and the number of missing records.
 - Render Free can spin down and lose locally uploaded files. Cold start and external Neon, Redis, and Apps Script calls can add latency. [Render Free limits](https://render.com/docs/free)
 - No query-plan evidence or production telemetry is included. `@nestjs/observe` is installed but not active.
-- No health endpoint, queue, background worker, read replica, connection-pool tuning record, or horizontal-scaling validation is present.
+- No health endpoint, read replica, connection-pool tuning record, or horizontal-scaling validation is present.
 
 ## Future improvements to measure first
 

@@ -11,7 +11,9 @@ type EnvReader = {
 /**
  * Shared Postgres options used by Nest TypeORM and the TypeORM CLI DataSource.
  */
-export function buildPostgresOptions(env: EnvReader): DataSourceOptions {
+export function buildPostgresOptions(
+  env: EnvReader,
+): Extract<DataSourceOptions, { type: 'postgres' }> {
   return {
     type: 'postgres',
     host: env.get<string>('DB_HOST', 'localhost'),

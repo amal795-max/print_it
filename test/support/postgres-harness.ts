@@ -25,7 +25,10 @@ const migrations = Object.values(
 export const csrfPath = '/api/v1/auth/csrf-token';
 export const loginPath = '/api/v1/auth/login';
 
-export function createPostgresHarness({ mockPayments = false } = {}) {
+export function createPostgresHarness({
+  mockPayments = false,
+  orderNotificationsRedisPort,
+}: { mockPayments?: boolean; orderNotificationsRedisPort?: number } = {}) {
   let maintenance: DataSource | undefined;
   let database: string | undefined;
   let app: INestApplication | undefined;
@@ -84,6 +87,15 @@ export function createPostgresHarness({ mockPayments = false } = {}) {
       vi.stubEnv('CSRF_DISABLED', 'false');
       vi.stubEnv('SHIPPING_FEE_SYP', '4.75');
       vi.stubEnv('MOCK_PAYMENTS_ENABLED', String(mockPayments));
+      vi.stubEnv(
+        'ORDER_NOTIFICATIONS_ENABLED',
+        String(orderNotificationsRedisPort !== undefined),
+      );
+      vi.stubEnv('ORDER_NOTIFICATIONS_REDIS_HOST', '127.0.0.1');
+      vi.stubEnv(
+        'ORDER_NOTIFICATIONS_REDIS_PORT',
+        orderNotificationsRedisPort?.toString(),
+      );
       vi.stubEnv('PUBLIC_MEDIA_BASE_URL', 'https://catalog.example.test/media');
       vi.stubEnv('MAIL_PROVIDER', 'smtp');
       vi.stubEnv('SMTP_HOST', '127.0.0.1');

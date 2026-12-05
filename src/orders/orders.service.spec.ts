@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomRequest } from '../custom-requests/custom-request.entity.js';
 import type { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { Quote } from '../quotes/quote.entity.js';
+import { OrderNotificationProducer } from './notifications/order-notification.producer.js';
 import { OrderItem } from './order-item.entity.js';
 import { Order } from './order.entity.js';
 import { OrdersService } from './orders.service.js';
@@ -37,10 +38,12 @@ function setup(
     get: (key: string) =>
       key === 'SHIPPING_FEE_SYP' ? shippingFee : undefined,
   } as ConfigService;
+  const notifications = new OrderNotificationProducer(config);
   return {
     manager,
     saved,
-    service: new OrdersService(config, repository, variantRepository),
+    notifications,
+    service: new OrdersService(config, repository, variantRepository, notifications),
   };
 }
 
@@ -481,6 +484,7 @@ describe('OrdersService', () => {
   });
 
   it('lets admin advance CONFIRMED to IN_PROGRESS', async () => {
+    let committed = false;
     const order = Object.assign(new Order(), {
       id: randomUUID(),
       customerId: randomUUID(),
@@ -513,14 +517,16 @@ describe('OrdersService', () => {
       find: vi.fn().mockResolvedValue([item]),
       save: vi.fn(async (_entity: unknown, values: object) => values),
     };
-    const repository = {
-      manager: {
-        transaction: vi.fn(async (work: (manager: unknown) => unknown) =>
-          work(txManager),
-        ),
-      },
-    } as unknown as Repository<Order>;
-    const { service } = setup('20.00', repository);
+    const transaction = vi.fn(async (work: (manager: unknown) => unknown) => {
+      const result = await work(txManager);
+      committed = true;
+      return result;
+    });
+    const repository = { manager: { transaction } } as unknown as Repository<Order>;
+    const { service, notifications } = setup('20.00', repository);
+    const enqueue = vi.spyOn(notifications, 'enqueue').mockImplementation(async () => {
+      expect(committed).toBe(true);
+    });
 
     await expect(
       service.advanceForAdmin(order.id, { status: 'IN_PROGRESS' }),
@@ -529,6 +535,21 @@ describe('OrdersService', () => {
       status: 'IN_PROGRESS',
       items: [expect.objectContaining({ estimatedCost: '80.00' })],
     });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith({
+      orderId: order.id,
+      from: 'CONFIRMED',
+      to: 'IN_PROGRESS',
+    });
+
+    order.status = 'CONFIRMED';
+    enqueue.mockClear();
+    const failedCommit = new Error('Transaction commit failed');
+    transaction.mockImplementationOnce(async (work) => {
+      await work(txManager);
+      throw failedCommit;
+    });
+    await expect(service.advanceForAdmin(order.id, { status: 'IN_PROGRESS' })).rejects.toThrow(failedCommit);
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it('allows CONFIRMED→READY_FOR_DELIVERY when every item is IN_STOCK', async () => {

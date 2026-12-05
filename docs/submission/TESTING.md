@@ -54,10 +54,28 @@ On 2026-12-06, PR #27 was verified locally on its evidence branch (base `20047ec
 | `npm run lint` | Passed with 37 existing source warnings. |
 | `git diff --check` | Passed. |
 
+## Optional local order notification demo
+
+The notification tests run against a disposable loopback Redis 7 instance and the PostgreSQL 16 setup above. Start Redis in a separate terminal, then build the worker and run the opt-in E2E cases.
+
+```bash
+redis-server --bind 127.0.0.1 --port 56379 --save '' --appendonly no
+```
+
+```bash
+npm run build
+PRINT_IT_E2E_PG_PORT=55439 PRINT_IT_E2E_REDIS_PORT=56379 \
+  npm run test:e2e -- test/order-notifications.e2e-spec.ts
+```
+
+The suite starts a separate process from the built worker entry point. It verifies that checkout, payment, and a rejected Admin transition leave the queue empty. An approved transition creates one waiting job. A repeated enqueue with the same transition ID keeps that job unique. A brief table lock forces the first lookup to time out, and BullMQ moves the job through delayed retry to dry-run completion on attempt two. An invalid job reaches the failed state. A second test uses an unresponsive loopback socket to verify that the HTTP request still returns 200 and PostgreSQL retains the committed status.
+
+On 2026-12-06, Node.js 22.23.5 passed 407 unit and HTTP tests and all 11 PostgreSQL E2E cases, including the two opt-in Redis cases and the optional catalog performance smoke. TypeScript, the Nest build, lint with 37 existing warnings, and `git diff --check` passed. In a separate production-mode startup check, the built HTTP server served Swagger with zero notification Redis connections. The standalone worker refused production startup and exited cleanly on `SIGTERM` when tested in development with an unresponsive local Redis endpoint. [Manual demo](../../README.md#optional-local-order-notification-demo)
+
 ## Manual OTP delivery
 
 The project handoff records delivery of a real verification email via Apps Script on Render and a separate local SMTP delivery check. The automated provider tests use controlled responses. [Mail setup](../../integrations/apps-script/README.md)
 
 ## Coverage limits
 
-The PostgreSQL E2E suites use seeded verification status and simulated payment success. Redis, SMTP and OTP delivery, payment providers, media file delivery, browser behavior, and hosted infrastructure remain outside the local evidence. The Catalog performance smoke covers public listings on loopback.
+The PostgreSQL E2E suites use seeded verification status and simulated payment success. The opt-in Redis suite verifies the local notification queue in dry-run mode. Actual order email delivery, Redis-backed sessions, OTP delivery, payment providers, media file delivery, browser behavior, and hosted infrastructure remain outside this automated evidence. The Catalog performance smoke covers public listings on loopback.
