@@ -12,11 +12,12 @@ Unit and HTTP tests live beside the implementation they exercise. The PostgreSQL
 | OTP providers | `src/authentication/otp/*.spec.ts`, `test/apps-script-otp.spec.ts` | Provider selection, injected SMTP and Apps Script results, deadlines, resend and activation behavior, and Apps Script handler behavior. |
 | Storage | `src/custom-requests/attachment-storage.spec.ts`, `src/product-images/product-image.storage.spec.ts` | Temporary files, path and symlink rejection, and attachment length checks. |
 | Database-related/offline | `src/users/user.entity.spec.ts`, `src/database/*.spec.ts`, service specs | TypeORM metadata, generated SQL, ordered migration SQL, constraints/relations, transaction and locking behavior through mocks/offline data sources |
-| PostgreSQL E2E | `test/favorites.e2e-spec.ts` via `vitest.config.e2e.ts` | Applies the TypeORM migrations to an empty database, starts the full Nest application, and exercises authenticated Favorites requests and database persistence. |
+| PostgreSQL E2E | `test/favorites.e2e-spec.ts`, `test/orders.e2e-spec.ts` | Runs the full Nest HTTP stack and real TypeORM repositories against disposable databases with all application migrations. Covers Favorites and the Catalog Orders lifecycle. |
+| Catalog performance smoke | `test/catalog-performance.e2e-spec.ts` | Opt-in sequential loopback requests against a seeded PostgreSQL database. Records Category and Product listing latency and validates Product pagination. |
 
 ## PostgreSQL E2E
 
-Start a fresh local PostgreSQL 16 container using the same test-only credentials as CI. Wait until `pg_isready` succeeds before running the suite.
+After `npm ci`, start a fresh local PostgreSQL 16 container using the test credentials from CI. Run the test command once `pg_isready` reports that the server accepts connections.
 
 ```bash
 docker run --rm --detach --name print-it-postgres-e2e \
@@ -30,22 +31,31 @@ PRINT_IT_E2E_PG_PORT=55439 npm run test:e2e
 docker stop print-it-postgres-e2e
 ```
 
-The suite requires an explicit loopback port and the test bootstrap database. It generates a uniquely named database from an empty template, applies migrations through TypeORM, and drops only the database it created. Each test uses fresh fixture users and products. The E2E runner and Nest test startup skip environment files.
+The shared harness requires an explicit loopback PostgreSQL port and the test bootstrap database. Each suite creates a uniquely named database from an empty template, applies all nine TypeORM migrations, and drops that database on teardown. The E2E runner and Nest test startup skip environment files and use in-memory sessions.
 
-The suite exercises the real login flow with bcrypt and seeded user records, the application's cookie session middleware and CSRF guard, the Favorites service, and real TypeORM repositories. It uses the memory session store. Scenarios cover anonymous access, unverified login, session rotation and CSRF, invalid input, customer and administrator ownership isolation, concurrent and repeated PUTs, idempotent DELETEs, visibility changes, stable pagination, and public product response fields.
+- **Favorites.** Four cases cover anonymous access, unverified login, session rotation and CSRF, invalid input, Customer and Admin ownership isolation, concurrent and repeated PUTs, idempotent DELETEs, visibility changes, stable pagination, and public product response fields.
+- **Catalog Orders.** Four cases cover bcrypt login for seeded users, cookie sessions, post-login CSRF, and checkout of real `IN_STOCK` variants. They verify rejection of client prices, exact line totals and a single configured shipping fee, stock checks, a `201` creation and `200` replay with the original price snapshot, and `409 IDEMPOTENCY_KEY_REUSED` when quantities or the shipping address change. A second Customer can use the same key for their own order and receives `404` when reading or cancelling the first Customer's order. The Admin route returns `403` to a Customer with valid CSRF and `409` for invalid transitions. A successful test-only simulated payment confirms the order and deducts stock once, including on payment replay. Admin then advances it through ready for delivery, shipped, and delivered. The suite also exercises unpaid cancellation and verifies that paid and already-cancelled orders return `409` on cancellation.
+
+The Orders list returns an integer at `pagination.total`, as described by runtime Swagger. The canonical `OrderList` references a shared schema that declares a decimal string. The canonical Customer order and payment routes also omit the `403` responses documented in runtime Swagger for role and CSRF rejection, where applicable. The E2E assertions capture the existing HTTP behavior. [Canonical OpenAPI](../api/openapi.yaml) · [Runtime Swagger](../../swagger.yaml)
 
 ## Submission verification
 
 The `master` baseline at `fae6f16` passed GitHub Actions `verify` and `postgres-e2e`, including the step that migrates disposable PostgreSQL 16 and runs the Favorites E2E suite. [GitHub Actions run 47551430477](https://github.com/amal795-max/print_it/actions/runs/47551430477)
 
-The refresh ran six focused demo seeder tests and the full local suite of 382 tests across 40 files. TypeScript, Nest build, lint, and documentation checks passed. Local checks used an isolated checkout without private environment files. The HTTP mock verifies the seeder request flow and failure recovery. PostgreSQL E2E evidence comes from the baseline CI run. The project handoff reports manual delivery confirmation for hosted Apps Script OTP and local SMTP. [Mail setup](../../integrations/apps-script/README.md)
+On 2026-12-06, branch `test/final-backend-evidence` at base `20047ec` was verified locally with Node.js 24.22.1, npm 11.19.1, Vitest 4.1.12, and native PostgreSQL 16.15 on Ubuntu 24.04.5 LTS (x86-64). PostgreSQL ran in a fresh temporary cluster bound to `127.0.0.1:55439`. The unit and HTTP suite passed 386 tests across 40 files. The PostgreSQL suite passed eight cases across Favorites and Orders, with the opt-in performance case skipped in that run. The performance case passed on its separate run. [Performance smoke evidence](PERFORMANCE_OPTIMIZATION.md)
 
-## Local verification commands
+The project handoff records manual delivery confirmation for hosted Apps Script OTP and local SMTP. [Mail setup](../../integrations/apps-script/README.md)
 
-- `npm test` runs the unit and HTTP tests.
-- `npm run lint`, `npx tsc --noEmit`, `npm run build`, and `git diff --check` cover code and build checks.
-- API documentation changes require OpenAPI 3.0 validation of both YAML documents and the exported runtime JSON.
+| Command | Local result |
+| --- | --- |
+| `npm ci --offline --no-audit --no-fund` | Installed the locked dependencies from the local cache. |
+| `npm test` | Passed, 386 tests in 40 files. |
+| `PRINT_IT_E2E_PG_PORT=55439 npm run test:e2e` | Passed, eight tests in two files. The opt-in performance case was skipped. |
+| `npx tsc --noEmit` | Passed. |
+| `npm run build` | Passed. |
+| `npm run lint` | Passed with 37 existing source warnings. |
+| `git diff --check` | Passed. |
 
 ## Coverage limits
 
-Earlier Catalog fixture checks exercised Product pagination and Variant concurrency against minimal tables. The current E2E suite covers Favorites with all application migrations. Redis, SMTP and OTP delivery, file delivery, browser behavior, production infrastructure, and performance remain outside this E2E suite.
+The PostgreSQL E2E suites use seeded verification status and simulated payment success. Redis, SMTP and OTP delivery, payment providers, media file delivery, browser behavior, and hosted infrastructure remain outside the local evidence. The Catalog performance smoke covers public listings on loopback.

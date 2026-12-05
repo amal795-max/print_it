@@ -1,164 +1,34 @@
-/// <reference types="vite/client" />
-
 import 'reflect-metadata';
-import type { INestApplication } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Test } from '@nestjs/testing';
-import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { UserRole } from '../src/authentication/roles/user-role.enum.js';
 import { UserFavoriteProduct } from '../src/catalog/user-favorite-product.entity.js';
-import { createSessionMiddleware } from '../src/config/session.config.js';
-import { configureHttp } from '../src/http.config.js';
 import { ProductImage } from '../src/product-images/product-image.entity.js';
 import { ProductVariant } from '../src/product-variants/product-variant.entity.js';
 import { Product } from '../src/products/entities/product.entity.js';
-import { User } from '../src/users/user.entity.js';
-import { hashUserPassword } from '../src/users/user-password.js';
+import {
+  createAuthFixtures,
+  createPostgresHarness,
+  csrfPath,
+  loginPath,
+} from './support/postgres-harness.js';
 
-const migrations = Object.values(
-  import.meta.glob<Record<string, new () => object>>(
-    '../src/database/migrations/*.ts',
-    { eager: true },
-  ),
-).flatMap(Object.values);
 const favoritesPath = '/api/v1/favorites';
 const productPath = (id: string) => `${favoritesPath}/products/${id}`;
-const csrfPath = '/api/v1/auth/csrf-token';
-const loginPath = '/api/v1/auth/login';
-const password = randomUUID();
 
 describe('Favorites with migrated PostgreSQL', () => {
-  let maintenance: DataSource | undefined;
-  let database: string | undefined;
-  let app: INestApplication | undefined;
+  const harness = createPostgresHarness();
   let dataSource: DataSource;
-  let passwordHash: string;
-  let fixtureNumber = 0;
+  let auth: Awaited<ReturnType<typeof createAuthFixtures>>;
 
   beforeAll(async () => {
-    const portText = process.env.PRINT_IT_E2E_PG_PORT ?? '';
-    const port = Number(portText);
-    if (!/^\d+$/.test(portText) || port < 1 || port > 65_535) {
-      throw new Error(
-        'Set PRINT_IT_E2E_PG_PORT to the disposable PostgreSQL service port',
-      );
-    }
-
-    const postgres = {
-      type: 'postgres',
-      host: '127.0.0.1',
-      port,
-      username: 'print_it_e2e',
-      password: 'print_it_e2e_local',
-      connectTimeoutMS: 5_000,
-      installExtensions: false,
-      synchronize: false,
-    } as const;
-    maintenance = await new DataSource({
-      ...postgres,
-      database: 'print_it_e2e',
-    }).initialize();
-
-    const name = `print_it_e2e_${randomUUID().replaceAll('-', '')}`;
-    await maintenance.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
-    database = name;
-
-    const migrator = await new DataSource({
-      ...postgres,
-      database,
-      migrations,
-    }).initialize();
-    try {
-      const applied = await migrator.runMigrations();
-      expect(applied).toHaveLength(migrations.length);
-      expect(
-        applied.some(
-          ({ name }) => name === 'CreateUserFavoriteProducts1795824004000',
-        ),
-      ).toBe(true);
-    } finally {
-      await migrator.destroy();
-    }
-
-    vi.stubEnv('NODE_ENV', 'test');
-    vi.stubEnv('DB_HOST', postgres.host);
-    vi.stubEnv('DB_PORT', portText);
-    vi.stubEnv('DB_USERNAME', postgres.username);
-    vi.stubEnv('DB_PASSWORD', postgres.password);
-    vi.stubEnv('DB_NAME', database);
-    vi.stubEnv('SESSION_STORE', 'memory');
-    vi.stubEnv('SESSION_SECRET', randomUUID());
-    vi.stubEnv('SESSION_NAME', 'sid');
-    vi.stubEnv('SESSION_MAX_AGE', '86400000');
-    vi.stubEnv('CSRF_DISABLED', 'false');
-    vi.stubEnv('PUBLIC_MEDIA_BASE_URL', 'https://catalog.example.test/media');
-    vi.stubEnv('SMTP_HOST', '127.0.0.1');
-    vi.stubEnv('SMTP_PORT', '1');
-    vi.stubEnv('SMTP_USER', undefined);
-    vi.stubEnv('SMTP_PASS', undefined);
-
-    // Load AppModule only after setting the test configuration.
-    const { AppModule } = await import('../src/app.module.js');
-    const module = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-    app = module.createNestApplication({ logger: false });
-    const config = app.get(ConfigService);
-    app.use(helmet());
-    app.use(await createSessionMiddleware(config));
-    await configureHttp(app, config.get<string>('FRONTEND_URL'));
-    await app.listen(0, postgres.host);
+    const app = await harness.start();
     dataSource = app.get(DataSource);
-    passwordHash = await hashUserPassword(password);
+    auth = await createAuthFixtures(app);
   }, 45_000);
 
-  afterAll(async () => {
-    try {
-      await app?.close();
-    } finally {
-      try {
-        if (database) await maintenance?.query(`DROP DATABASE "${database}"`);
-      } finally {
-        if (maintenance?.isInitialized) await maintenance.destroy();
-        vi.unstubAllEnvs();
-      }
-    }
-  });
-
-  function client() {
-    if (!app) throw new Error('The Nest application is not running');
-    return request.agent(app.getHttpServer());
-  }
-
-  async function seedUser(role = UserRole.CUSTOMER, isVerified = true) {
-    fixtureNumber += 1;
-    return dataSource.getRepository(User).save({
-      email: `favorites-${fixtureNumber}@example.test`,
-      fullName: 'Favorites fixture',
-      phone: `+1555000${String(fixtureNumber).padStart(4, '0')}`,
-      passwordHash,
-      role,
-      isVerified,
-    });
-  }
-
-  async function signIn(user: User) {
-    const agent = client();
-    const bootstrap = await agent.get(csrfPath).expect(200);
-    const anonymousToken: string = bootstrap.body.csrfToken;
-    await agent
-      .post(loginPath)
-      .set('X-CSRF-Token', anonymousToken)
-      .send({ email: user.email, password })
-      .expect(200);
-    const response = await agent.get(csrfPath).expect(200);
-    const token: string = response.body.csrfToken;
-    return { agent, token, anonymousToken };
-  }
+  afterAll(() => harness.stop());
 
   function seedProduct(isActive: boolean) {
     return dataSource.getRepository(Product).save({
@@ -170,7 +40,7 @@ describe('Favorites with migrated PostgreSQL', () => {
   }
 
   it('requires authentication, verified login, and a matching post-login CSRF token', async () => {
-    const anonymous = client();
+    const anonymous = auth.client();
     const path = productPath(randomUUID());
     await anonymous.get(favoritesPath).expect(401);
     const { body: anonymousCsrfError } = await anonymous.put(path).expect(403);
@@ -182,16 +52,18 @@ describe('Favorites with migrated PostgreSQL', () => {
       .expect(401);
     expect(unauthorized.error.code).toBe('UNAUTHORIZED');
 
-    const unverified = await seedUser(UserRole.CUSTOMER, false);
+    const unverified = await auth.seedUser(UserRole.CUSTOMER, false);
     const { body: blockedLogin } = await anonymous
       .post(loginPath)
       .set('X-CSRF-Token', bootstrap.csrfToken)
-      .send({ email: unverified.email, password })
+      .send({ email: unverified.email, password: auth.password })
       .expect(403);
     expect(blockedLogin.error.code).toBe('EMAIL_NOT_VERIFIED');
     await anonymous.get(favoritesPath).expect(401);
 
-    const { agent, token, anonymousToken } = await signIn(await seedUser());
+    const { agent, token, anonymousToken } = await auth.signIn(
+      await auth.seedUser(),
+    );
     await agent.put(path).set('X-CSRF-Token', anonymousToken).expect(403);
     await agent.put(path).set('X-CSRF-Token', bootstrap.csrfToken).expect(403);
     await agent.delete(path).set('X-CSRF-Token', token).expect(204);
@@ -203,8 +75,8 @@ describe('Favorites with migrated PostgreSQL', () => {
   });
 
   it('rejects invalid IDs, query parameters, and bodies before persisting a favorite', async () => {
-    const user = await seedUser();
-    const { agent, token } = await signIn(user);
+    const user = await auth.seedUser();
+    const { agent, token } = await auth.signIn(user);
     const path = productPath((await seedProduct(true)).id);
     const invalidRequests = [
       agent.get(`${favoritesPath}?page=1&page=2`),
@@ -233,10 +105,10 @@ describe('Favorites with migrated PostgreSQL', () => {
   });
 
   it('persists concurrent and repeated adds once and isolates customer and admin favorites', async () => {
-    const user = await seedUser();
-    const admin = await seedUser(UserRole.ADMIN);
-    const customer = await signIn(user);
-    const other = await signIn(admin);
+    const user = await auth.seedUser();
+    const admin = await auth.seedUser(UserRole.ADMIN);
+    const customer = await auth.signIn(user);
+    const other = await auth.signIn(admin);
     const product = await seedProduct(true);
     const path = productPath(product.id);
     const favorites = dataSource.getRepository(UserFavoriteProduct);
@@ -287,8 +159,8 @@ describe('Favorites with migrated PostgreSQL', () => {
   });
 
   it('returns ordered active products, accurate page totals, and the public catalog fields', async () => {
-    const user = await seedUser();
-    const { agent, token } = await signIn(user);
+    const user = await auth.seedUser();
+    const { agent, token } = await auth.signIn(user);
     const products = dataSource.getRepository(Product);
     const favorites = dataSource.getRepository(UserFavoriteProduct);
     const preferred = await seedProduct(true);

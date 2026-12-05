@@ -1,6 +1,30 @@
 # Performance optimization
 
-The documented behavior is based on source review and functional tests. The project has no measured latency, throughput, memory, or production profiling results.
+The local smoke test records end-to-end HTTP latency for public Category and Product listings on a seeded PostgreSQL database.
+
+## Local performance smoke evidence
+
+Measured on 2026-12-06 using Node.js 24.22.1, npm 11.19.1, Vitest 4.1.12, and native PostgreSQL 16.15 on Ubuntu 24.04.5 LTS (x86-64, Intel Core i5-10300H). A fresh PostgreSQL cluster listened on `127.0.0.1:55439`. The test started the Nest HTTP stack on `127.0.0.1:3303` with in-memory sessions and a uniquely named database initialized by all nine TypeORM migrations.
+
+| Public endpoint | Measured requests | Successes | Errors | p50 (ms) | p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `GET /api/v1/categories` | 30 | 30 | 0 | 2.27 | 2.82 |
+| `GET /api/v1/products?page={page}&limit=20` | 30 | 30 | 0 | 9.26 | 12.20 |
+
+The fixture contains 14 categories (12 active), 264 products (237 published), 528 variants, and 528 image metadata rows. Category returns the full active list. Product requests rotate through pages 1, 6, and 12, with 10 measurements per page and 20, 20, and 17 rows respectively. The test checks exact IDs and ordering, response shape, and the Product pagination total of `"237.00"`. Page 13 returns an empty list with the same total.
+
+The run sent 67 requests in total, all successful. The table excludes three warmup requests for each endpoint and the one empty-page check. The workload uses one HTTP connection at a time with a two-second request deadline and no retries. Timing starts before the client sends the request and ends after it reads the full body, before JSON parsing and assertions. The report uses nearest-rank percentiles on successful samples. Transport failures, timeouts, unexpected status codes, and failed response checks count as errors.
+
+### Reproduce
+
+Install dependencies with `npm ci` and start the fresh PostgreSQL 16 service from the [testing instructions](TESTING.md#postgresql-e2e). With port 3303 free, run the smoke test by itself.
+
+```bash
+PRINT_IT_E2E_PG_PORT=55439 PRINT_IT_PERF_ORIGIN=http://127.0.0.1:3303 \
+  npm run test:e2e -- test/catalog-performance.e2e-spec.ts --silent=false --reporter=default
+```
+
+The command prints a JSON summary. The runner binds its own app to the explicit IPv4 loopback origin and drops its database when done. It uses a direct HTTP client with a single connection. The run measures one warmed local fixture with both client and server on the same host. Search, media downloads, concurrent throughput, resource use, query plans, cold starts, and hosted latency remain unmeasured.
 
 ## Implemented design choices
 
@@ -17,7 +41,7 @@ The documented behavior is based on source review and functional tests. The proj
 - Money arithmetic uses decimal strings and `BigInt` cents to preserve exact totals.
 - Redis is the default server-side session store, allowing sessions to survive process-local memory boundaries. The memory store is explicitly development-only.
 
-These are correctness/scalability-oriented implementation choices. Their effect has not been measured in this project.
+The smoke run measures the current listing implementation as a whole. It provides no before/after measurements for individual choices.
 
 ## Known limitations
 
