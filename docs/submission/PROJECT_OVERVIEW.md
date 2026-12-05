@@ -1,70 +1,27 @@
 # Project overview
 
-## Purpose
+Print It is the NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. Customers can browse published products, save favorites, place catalog orders, or request a custom part and accept a quote. Administrators manage the product catalog, review custom requests, issue quotes, and advance order fulfillment.
 
-Print It is the backend for an MVP that lets customers request 3D-printed replacement parts, exchange review information with an administrator, receive a quote, confirm shipping pricing, create a custom order, and exercise a mock payment flow for demonstration. Administrators manage categories, Products, Variants, and Product Images.
+## Implemented workflows
 
-## Technology
+- **Accounts.** Registration creates an unverified `CUSTOMER`. OTP verification is atomic and single-use, and resend has cooldown and delivery-failure protection. Login requires verification, rotates the session, and requires a new CSRF token for subsequent writes.
+- **Catalog and Favorites.** Public users can read active categories, browse and search published products, and open their images. Verified customers and administrators can manage their own Favorites. Administrators create product drafts, manage variants and images, and publish through the Admin API. Draft media requires a verified administrator session.
+- **Catalog checkout and orders.** A verified customer submits variant IDs, quantities, shipping address, and an idempotency key. The server validates availability, calculates SYP totals, and creates a `PENDING_PAYMENT` order with snapshots. Customers can read their own orders and cancel unpaid orders. Administrators can list orders, inspect detail, and advance eligible fulfillment states.
+- **Custom manufacturing.** A customer submits preferences, measurements, and one to five private JPEG/PNG/WebP photos. An administrator can review, request more information, reject, or issue one quote per eligible request. The owner can preview fixed shipping and accept or decline the quote. Acceptance creates a `PENDING_PAYMENT` order and requires reconfirmation if the fee changed.
+- **Demo payments.** Mock attempts are idempotent and require explicit development/test enablement. A successful attempt confirms an eligible order and deducts catalog inventory where relevant.
 
-- NestJS 12, TypeScript 6, Node.js, and Express
-- TypeORM with PostgreSQL; schema synchronization is disabled
-- `express-session`, Redis by default through `connect-redis`, and an explicit development-only memory-store option
-- Email OTP delivery through Nest Mailer/Nodemailer and configurable SMTP
-- Vitest, Nest testing utilities, and Supertest
-- OpenAPI 3.0.3 with Nest Swagger serving a curated YAML contract
-- Sharp for uploaded image validation; Helmet, CORS, validation pipes, throttling, and session-bound CSRF protection
+The target defines product review APIs and Custom Request reorder, which remain pending. [Frontend compatibility](API_COMPATIBILITY.md)
 
-## Implemented features
+## Runtime and deployment
 
-- Registration always creates an unverified `CUSTOMER`; passwords and OTPs are bcrypt-hashed.
-- OTP verification is atomic and single-use. Resend has a generic response, cooldown/concurrency protection, and delivery-failure safety.
-- Login requires a verified account, regenerates the session, and requires a fresh CSRF token afterward.
-- Public category reads and verified-admin category create/update/delete operations.
-- Verified-admin Product listing, detail, draft creation, and publication. The admin API also manages Variants and Product Images. Catalog images of published Products are public, and draft image retrieval requires a verified administrator session.
-- Verified-customer custom requests with one to five validated JPEG/PNG/WebP photos, private local attachment storage, pagination, ownership isolation, and resubmission after `NEEDS_INFO`.
-- Verified-admin review transitions and one quote per eligible custom request.
-- Customer-only quote reads, fixed-fee shipping preview, accept/decline decision, and atomic custom-order creation.
-- Customer-only order and mock-payment-attempt reads with ownership filtering.
-- Demo-only idempotent payment attempts. A successful attempt atomically confirms an eligible order and deducts in-stock catalog inventory when relevant; it does not contact a payment provider.
+One NestJS HTTP process hosts the modules and uses TypeORM with PostgreSQL, decimal SYP values, and schema synchronization disabled. Express serves cookie sessions and CORS. Global pipes and guards apply validation, throttling and session-bound CSRF. Route guards and services enforce role, ownership, and workflow state. Redis is the default session store. Local development can explicitly use memory sessions. [Architecture](SYSTEM_ARCHITECTURE.svg) · [Roles and permissions](ROLE_PERMISSION_DESIGN.svg)
 
-## Target API coverage
+The hosted demo backend runs on Render Free, with Neon PostgreSQL and Redis-backed sessions. The customer web app and admin dashboard are maintained separately. The backend configures one CORS origin through `FRONTEND_URL` and defaults to a strict session cookie, so browser origin and cookie behavior depend on the deployed routing. [Hosted API](https://print-it-g3bv.onrender.com/api/docs) · [Customer frontend](https://github.com/160442/printit-project) · [Admin dashboard](https://github.com/160442/printit-dashboard)
 
-Verified customers and administrators can manage their own Favorites. Public Product listing and detail, reviews, catalog checkout, and admin order operations remain target work. Admin Product list pagination and Category paths and response shapes differ from the canonical contract. [API compatibility](API_COMPATIBILITY.md)
+The project handoff reports that Google Apps Script delivered a real verification OTP on the hosted demo and that SMTP was verified locally. Apps Script uses HTTPS on Render. Local SMTP uses Nest Mailer/Nodemailer. This submission refresh verified automated provider and OTP behavior. The deployment delivery checks come from the handoff. [Mail setup and rollback](../../integrations/apps-script/README.md)
 
-## Architecture
+Catalog images and private request photos use separate local folders on Render Free, where uploaded files can disappear on restart, redeploy or spin-down. Use the manual demo seeder and recovery command for the ten provided WebP illustrations. [Demo runbook](../../demo/README.md)
 
-The service is a modular monolith. Nest modules share one PostgreSQL database and one HTTP process. Authentication and Users remain separate modules. Cross-cutting HTTP configuration applies CORS, API versioning, structured validation, a global exception filter, throttling, and CSRF. Route guards then enforce verified sessions and roles; services enforce ownership and state transitions.
+## Local setup
 
-See [SYSTEM_ARCHITECTURE.svg](SYSTEM_ARCHITECTURE.svg) for component boundaries and [ROLE_PERMISSION_DESIGN.svg](ROLE_PERMISSION_DESIGN.svg) for authorization.
-
-## Environment setup
-
-1. Install Node.js 22+ and run `npm ci`.
-2. Provide a private `.env` with PostgreSQL connection keys, `SESSION_SECRET`, frontend origin, and shipping fee. Add Redis settings for the default store and SMTP settings for OTP delivery.
-3. Start Redis with `docker compose up -d redis`, or explicitly select `SESSION_STORE=memory` for local development only.
-4. Initialize a known PostgreSQL database through the existing TypeORM migrations only after operator approval. Do not enable `synchronize`.
-5. Start with `npm run start:dev`; API and Swagger default to ports and paths documented in the root README.
-
-The repository does not supply or disclose real passwords, SMTP credentials, session secrets, or API keys. `@nestjs/observe` is installed but not initialized.
-
-## Key flows
-
-### Registration and login
-
-The client bootstraps a session/CSRF token, registers, receives the OTP by configured SMTP, verifies it, and logs in. Login rotates the session. The client then fetches a new CSRF token for writes. The CSRF override is limited to `development` and `test`.
-
-### Catalog publication
-
-An administrator creates a draft, adds at least one image and one active Variant, and publishes with `PATCH /api/v1/admin/products/{id}` and `{"isActive":true}`. Unpublish before removing the final image or deleting or deactivating the final active Variant. Those Variant operations serialize on the Product row. A simultaneous Product publication and draft Variant mutation can still race because the Product publication check does not share that lock.
-
-### Custom manufacturing
-
-The customer submits description, preferences/measurements, and validated photos. An admin moves the request into review, can request more information or reject it, or issues a seven-day quote from `UNDER_REVIEW`. All competing writes use transactions/locks to protect state transitions.
-
-### Quote to order
-
-The owning customer gets a server-calculated shipping preview, submits the displayed fee with an acceptance and address, and receives one `PENDING_PAYMENT` order with immutable money, address, and item snapshots. A changed fee returns `SHIPPING_PRICE_CHANGED` for reconfirmation.
-
-### Demo payment
-
-With mock mode explicitly enabled in development/test, the owning customer sends an idempotency key and `SUCCESS` or `FAILURE`. The server derives amount/currency from the order. No real payment integration exists.
+Install Node.js 22+ and run `npm ci`. Configure the PostgreSQL connection, session secret, frontend origin, shipping fee, and mail provider privately. Start Redis with `docker compose up -d redis` or select `SESSION_STORE=memory` for isolated development. Use an approved PostgreSQL target with the existing schema before running `npm run start:dev`. [Backend setup](../../README.md)

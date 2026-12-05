@@ -1,10 +1,10 @@
 # Print It backend
 
-Print It is a NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. It implements cookie-session authentication, email OTP verification, admin catalog management, catalog image retrieval, private custom-manufacturing requests, quotes, customer order reads, and an explicitly gated mock-payment flow.
+Print It is a NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. It implements cookie-session authentication, email OTP verification, public catalog browsing, Favorites, admin catalog management, private custom-manufacturing requests, quotes, catalog checkout, customer cancellation, admin fulfillment, and explicitly gated mock payments.
 
 ## Demo Day submission
 
-Start with the [submission index](docs/submission/README.md). It links every final backend deliverable:
+The [submission index](docs/submission/README.md) links all 11 backend deliverables.
 
 - [Project overview](docs/submission/PROJECT_OVERVIEW.md)
 - [System architecture](docs/submission/SYSTEM_ARCHITECTURE.svg)
@@ -24,11 +24,12 @@ The canonical target contract is [docs/api/openapi.yaml](docs/api/openapi.yaml).
 | Path | Purpose |
 | --- | --- |
 | `src/authentication/`, `src/users/` | Sessions, CSRF, OTP, roles, users |
-| `src/catalog/` | Category API and favorites entity |
-| `src/products/`, `src/product-variants/`, `src/product-images/` | Admin catalog API and catalog image retrieval |
+| `src/catalog/` | Category and Favorites APIs |
+| `src/products/`, `src/product-variants/`, `src/product-images/` | Public and Admin products, variants, uploads, published and draft image delivery |
 | `src/custom-requests/` | Customer submissions and private attachments |
 | `src/quotes/`, `src/orders/`, `src/payments/` | Quote, order, and demo-payment workflows |
 | `src/database/` | Entity registry, migrations, and guarded development seeding |
+| `demo/` | Authenticated Catalog seeder, media recovery runbook, and WebP assets |
 | `docs/api/` | Target and implemented API contracts plus handoffs |
 | `docs/architecture/` | Editable ERD sources and schema rules |
 | `docs/submission/` | Final Demo Day deliverables |
@@ -71,7 +72,7 @@ MOCK_PAYMENTS_ENABLED=false
 
 For isolated local development, `SESSION_STORE=memory` avoids Redis and is explicitly not for production. The application keeps TypeORM `synchronize: false`; run migrations only against a known database with explicit operator approval.
 
-Runtime URLs default to:
+With the example `PORT=3002`, use these local endpoints. The application falls back to port 3003 when `PORT` is unset.
 
 - API: `http://localhost:3002/api/v1`
 - Swagger UI: `http://localhost:3002/api/docs`
@@ -97,6 +98,6 @@ git diff --check
 
 - Mock payments make no banking or payment-provider call. Their write route requires `MOCK_PAYMENTS_ENABLED=true` and `NODE_ENV=development` or `test`.
 - Custom Request attachments use private local storage. Catalog images use separate local storage and are retrieved at `/media/{key}` outside the API prefix. Published images are public, and draft images require a verified administrator session.
-- SMTP is configurable, but no production delivery verification is included in this repository.
+- The Render Free demo uses Neon PostgreSQL, Redis-backed sessions and Google Apps Script OTP delivery. Local SMTP is supported. [Deployment and verification](docs/submission/CI_CD.md)
 - `@nestjs/observe` is a dependency but is not registered or initialized; this repository does not establish active Observe instrumentation.
-- There is no automatic deployment pipeline.
+- After deployment, use the [Catalog seeding and media repair runbook](demo/README.md). Render Free can discard local uploads on a restart, redeploy, or spin-down.

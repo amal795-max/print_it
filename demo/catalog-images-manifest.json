@@ -1,0 +1,75 @@
+{
+  "license_note": "AI-generated illustrative demo catalog images, not photos of physical stock",
+  "images": [
+    {
+      "image": "phone-stand.webp",
+      "type": "phone stand",
+      "label_ar": "حامل موبايل",
+      "demo_only": true,
+      "size_bytes": 3142
+    },
+    {
+      "image": "cable-organizer.webp",
+      "type": "cable organizer",
+      "label_ar": "منظم كابلات",
+      "demo_only": true,
+      "size_bytes": 3600
+    },
+    {
+      "image": "cabinet-handle.webp",
+      "type": "cabinet handle",
+      "label_ar": "مقبض خزانة",
+      "demo_only": true,
+      "size_bytes": 2680
+    },
+    {
+      "image": "pen-holder.webp",
+      "type": "pen holder",
+      "label_ar": "حامل أقلام",
+      "demo_only": true,
+      "size_bytes": 6328
+    },
+    {
+      "image": "geometric-planter.webp",
+      "type": "geometric planter",
+      "label_ar": "أصيص هندسي",
+      "demo_only": true,
+      "size_bytes": 5010
+    },
+    {
+      "image": "desk-organizer.webp",
+      "type": "desk organizer",
+      "label_ar": "منظم مكتب",
+      "demo_only": true,
+      "size_bytes": 3224
+    },
+    {
+      "image": "adjustable-stand.webp",
+      "type": "adjustable device stand",
+      "label_ar": "حامل أجهزة متحرك",
+      "demo_only": true,
+      "size_bytes": 5924
+    },
+    {
+      "image": "spur-gear.webp",
+      "type": "spur gear",
+      "label_ar": "ترس ميكانيكي",
+      "demo_only": true,
+      "size_bytes": 4810
+    },
+    {
+      "image": "wall-hook.webp",
+      "type": "wall hook",
+      "label_ar": "خطاف حائط",
+      "demo_only": true,
+      "size_bytes": 2462
+    },
+    {
+      "image": "spiral-lamp-shade.webp",
+      "type": "spiral lamp shade",
+      "label_ar": "غطاء إضاءة حلزوني",
+      "demo_only": true,
+      "size_bytes": 5622
+    }
+  ]
+}

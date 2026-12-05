@@ -20,6 +20,7 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "seed:catalog": "node demo/seed-catalog.mjs",
     "seed:dev": "node --loader ts-node/esm ./src/database/seed-dev.cli.ts",
     "typeorm": "typeorm-ts-node-esm -d ./src/data-source.ts",
     "migration:generate": "npm run build && npm run typeorm -- migration:generate",
