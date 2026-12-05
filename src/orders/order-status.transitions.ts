@@ -6,7 +6,8 @@ import type { OrderStatus } from './order.entity.js';
  * Explicit admin fulfillment state machine.
  * PENDING_PAYMENT / CANCELLED are intentionally absent — customer-only cancel.
  */
-const ADMIN_TRANSITIONS: Readonly<Partial<Record<OrderStatus, readonly AdminAdvanceOrderStatus[]>>
+const ADMIN_TRANSITIONS: Readonly<
+  Partial<Record<OrderStatus, readonly AdminAdvanceOrderStatus[]>>
 > = {
   CONFIRMED: ['IN_PROGRESS', 'READY_FOR_DELIVERY'],
   IN_PROGRESS: ['READY_FOR_DELIVERY'],
@@ -28,21 +29,30 @@ export function assertAdminOrderTransition(
   next: AdminAdvanceOrderStatus,
   allItemsInStock: boolean,
 ): void {
-  const candidates = ADMIN_TRANSITIONS[current] ?? [];
-  const allowed = candidates.filter((status) => {
-    if (
-      current === STOCK_SKIP_TRANSITION.from &&
-      status === STOCK_SKIP_TRANSITION.to
-    ) {
-      return allItemsInStock;
-    }
-    return true;
-  });
-
-  if (!allowed.includes(next)) {
+  if (!isAdminOrderTransition(current, next, allItemsInStock)) {
     throw new ConflictException({
       code: 'INVALID_STATE',
       message: `Order cannot move from ${current} to ${next}`,
     });
   }
+}
+
+export function isAdminOrderTransition(
+  current: unknown,
+  next: unknown,
+  allItemsInStock: boolean,
+): boolean {
+  if (
+    typeof current !== 'string' ||
+    !Object.hasOwn(ADMIN_TRANSITIONS, current)
+  ) {
+    return false;
+  }
+  const candidates = ADMIN_TRANSITIONS[current as OrderStatus];
+  return Boolean(
+    candidates?.includes(next as AdminAdvanceOrderStatus) &&
+    (allItemsInStock ||
+      current !== STOCK_SKIP_TRANSITION.from ||
+      next !== STOCK_SKIP_TRANSITION.to),
+  );
 }

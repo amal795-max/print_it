@@ -88,6 +88,86 @@ Unsafe requests require the session cookie and `X-CSRF-Token` from `GET /api/v1/
 
 For OTP delivery on Render Free, see the [Apps Script setup and SMTP rollback guide](integrations/apps-script/README.md).
 
+## Optional local order notification demo
+
+The Admin fulfillment route can enqueue an order-status email after PostgreSQL commits the transition. The API waits up to one second for Redis to acknowledge the enqueue. A separate worker handles delivery. The queue defaults to disabled and is available only in `development` or `test`, with an explicit numeric loopback Redis address and port. Production mode and Render disable the feature. The worker also requires a numeric loopback `DB_HOST`.
+
+Use Node.js 22, Redis 7, and a migrated local PostgreSQL database with a verified Admin and a `CONFIRMED` order. Install dependencies with `npm ci` and run `npm run build` once. Start a disposable Redis instance in its own terminal.
+
+```bash
+redis-server --bind 127.0.0.1 --port 56379 --save '' --appendonly no
+```
+
+Export the same settings in the backend and worker terminals. Replace the illustrative database name and username with your local values. The worker reads exported environment variables.
+
+```bash
+export NODE_ENV=development DB_HOST=127.0.0.1 DB_PORT=5432
+export DB_NAME=print_it_db DB_USERNAME=postgres
+read -rsp 'Local database password: ' DB_PASSWORD; printf '\n'; export DB_PASSWORD
+export ORDER_NOTIFICATIONS_ENABLED=true
+export ORDER_NOTIFICATIONS_REDIS_HOST=127.0.0.1 ORDER_NOTIFICATIONS_REDIS_PORT=56379
+export ORDER_NOTIFICATIONS_SMTP_SEND=false
+```
+
+Start the backend in the first terminal with in-memory sessions for this demo.
+
+```bash
+export SESSION_STORE=memory SESSION_SECRET="$(openssl rand -hex 32)" PORT=3003
+node dist/main.js
+```
+
+Leave the worker stopped for the first request so you can see the job waiting. In another terminal with `curl` and `jq`, enter the local fixture credentials and order ID. The request logs in, refreshes the CSRF token for the new session, and advances the order to `IN_PROGRESS`.
+
+```bash
+read -rp 'Confirmed order UUID: ' ORDER_ID
+(
+  set -euo pipefail
+  api=http://127.0.0.1:3003/api/v1
+  cookies=$(mktemp)
+  trap 'rm -f "$cookies"' EXIT
+  read -rp 'Local admin email: ' ADMIN_EMAIL
+  read -rsp 'Local admin password: ' ADMIN_PASSWORD; printf '\n'
+  export ADMIN_EMAIL ADMIN_PASSWORD
+  csrf() { curl -fsS -b "$cookies" -c "$cookies" "$api/auth/csrf-token" | jq -er .csrfToken; }
+  token=$(csrf)
+  jq -n '{email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD}' |
+    curl -fsS -b "$cookies" -c "$cookies" -H "X-CSRF-Token: $token" \
+      -H 'Content-Type: application/json' -d @- "$api/auth/login" >/dev/null
+  unset ADMIN_EMAIL ADMIN_PASSWORD
+  token=$(csrf)
+  curl -fsS -b "$cookies" -X PATCH -H "X-CSRF-Token: $token" \
+    -H 'Content-Type: application/json' -d '{"status":"IN_PROGRESS"}' \
+    "$api/admin/orders/$ORDER_ID" | jq '{id, status}'
+)
+QUEUE=bull:print-it-order-notifications
+JOB_ID="$ORDER_ID--CONFIRMED--IN_PROGRESS"
+redis-cli -h 127.0.0.1 -p 56379 LRANGE "$QUEUE:wait" 0 -1
+```
+
+Start the separate worker in the terminal with the exported database and queue settings.
+
+```bash
+npm run worker:notifications
+```
+
+The worker logs a dry run and completion. Inspect the event stream for `waiting`, `delayed` (retry), `completed`, or `failed`. The job hash shows the number of attempts made (`atm`), the return value, and the last recorded failure reason. The `ZSCORE` commands show current membership in the corresponding sets.
+
+```bash
+redis-cli -h 127.0.0.1 -p 56379 XREVRANGE "$QUEUE:events" + - COUNT 20
+redis-cli -h 127.0.0.1 -p 56379 HMGET "$QUEUE:$JOB_ID" atm returnvalue failedReason
+redis-cli -h 127.0.0.1 -p 56379 ZSCORE "$QUEUE:completed" "$JOB_ID"
+redis-cli -h 127.0.0.1 -p 56379 ZSCORE "$QUEUE:failed" "$JOB_ID"
+redis-cli -h 127.0.0.1 -p 56379 ZSCORE "$QUEUE:delayed" "$JOB_ID"
+```
+
+Press `Ctrl+C` in the worker terminal to stop it. The worker handles `SIGINT` and `SIGTERM` and gives active work up to 15 seconds to finish shutting down. Press `Ctrl+C` in the Redis terminal after the demo. To see retries and a terminal failure with synthetic data, run the disposable-service test in the submission guide. [Local Redis and worker verification](docs/submission/TESTING.md#optional-local-order-notification-demo)
+
+Dry-run mode logs order and transition identifiers. For a controlled local SMTP check, set `ORDER_NOTIFICATIONS_SMTP_SEND=true` in the worker terminal with `NODE_ENV=development`, export `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` as appropriate, and restart the worker. Use a fixture customer address you control. `NODE_ENV=test` forces dry run even when the SMTP flag is set.
+
+Each job contains the order ID and the actual previous and next statuses. The worker reads the current order and verified customer from PostgreSQL and skips an outdated status or an ineligible recipient. BullMQ uses at-least-once processing with three attempts and exponential delays of one and two seconds. The deterministic ID suppresses duplicates while the original job is retained. BullMQ prunes completed and failed jobs as new jobs finish, using a 24-hour age limit and a 1,000-job count limit for each state. If SMTP accepts a message and the worker fails before recording completion, a retry can send a duplicate.
+
+Enqueue is best-effort after the commit. A crash or Redis outage in that gap can lose the notification, and a timed-out Redis command may already have been accepted. The committed HTTP result still succeeds, with enqueue failures reported in the backend log.
+
 ## Verification
 
 ```bash
@@ -111,4 +191,4 @@ git diff --check
 - The Render Free demo uses Neon PostgreSQL, Redis-backed sessions and Google Apps Script OTP delivery. Local SMTP is supported. [Deployment and verification](docs/submission/CI_CD.md)
 - `@nestjs/observe` is a dependency but is not registered or initialized; this repository does not establish active Observe instrumentation.
 - Render Free can discard local uploads on a restart, redeploy, or spin-down. The operator CLI seeds Arabic products and variants and can recover seed-managed Catalog images. Preview a local repair with `npm run seed:catalog -- --base-url http://localhost:3003 --repair-media`. Apply with `--apply` and add `--confirm-remote` with the exact origin for a hosted backend. [Catalog seeding and recovery runbook](demo/README.md)
-- Background jobs, WebSockets, production payment gateways, persistent media storage, and load testing are outside the implemented submission scope.
+- The order notification worker is an optional local demonstration. WebSockets, production payment gateways, persistent media storage, and load testing are outside the implemented submission scope.
