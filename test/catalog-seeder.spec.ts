@@ -1,9 +1,11 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateProductVariantDto } from '../src/product-variants/dto/create-product-variant.dto.js';
 import { CreateProductDto } from '../src/products/dto/create-product.dto.js';
+import { UpdateProductDto } from '../src/products/dto/update.product.dto.js';
 // @ts-expect-error The standalone Node CLI uses JavaScript modules.
 import { catalog, loadAssets } from '../demo/catalog-data.mjs';
 // @ts-expect-error The standalone Node CLI uses JavaScript modules.
@@ -13,6 +15,7 @@ import { options, run } from '../demo/seed-catalog.mjs';
 
 type Definition = {
   key: string;
+  marker: string;
   title: string;
   description: string;
   family: string;
@@ -57,6 +60,15 @@ function productFixture(definition: Definition, images: Image[] = []) {
 }
 
 type Product = ReturnType<typeof productFixture>;
+
+function legacyProduct(definition: Definition, images: Image[] = []) {
+  return {
+    ...productFixture(definition, images),
+    title: `English demo product [${definition.key}]`,
+    description: `English demo product description.\n\n${definition.marker}`,
+  };
+}
+
 type Handler = (
   request: Request,
   path: string,
@@ -141,6 +153,12 @@ describe('catalog demo seeder', () => {
     expect(new Set(skus).size).toBe(skus.length);
     for (const product of all) {
       const { title, description, variants } = product;
+      expect(title).toMatch(/\p{Script=Arabic}.*\b\d+ مم /u);
+      expect(title.endsWith(`[${product.key}]`)).toBe(true);
+      expect(description.split('\n')[0]).toMatch(
+        /\p{Script=Arabic}.*\b\d+ مم/u,
+      );
+      expect(description.split('\n').at(-1)).toBe(product.marker);
       expect(
         await validate(
           plainToInstance(CreateProductDto, { title, description }),
@@ -161,6 +179,176 @@ describe('catalog demo seeder', () => {
       }
     }
     expect((await loadAssets(all)).size).toBe(10);
+    expect(all[0]).toMatchObject({
+      key: 'PI-DEMO-PHONE-STAND-01',
+      title: expect.stringContaining('حامل هاتف عمودي'),
+      description: expect.stringContaining('المكالمات ومتابعة الإشعارات'),
+      altText: 'Phone Stand demo illustration [PI-DEMO-PHONE-STAND-01]',
+      variants: [
+        {
+          sku: 'PI-DEMO-PHONE-STAND-01-PETG-CHARCOAL',
+          material: 'PETG',
+          color: 'Charcoal',
+        },
+        {
+          sku: 'PI-DEMO-PHONE-STAND-01-PETG-LIGHT-GRAY',
+          material: 'PETG',
+          color: 'Light Gray',
+        },
+        {
+          sku: 'PI-DEMO-PHONE-STAND-01-PETG-DEEP-BLUE',
+          material: 'PETG',
+          color: 'Deep Blue',
+        },
+      ],
+    });
+  });
+
+  it('previews and resumes Arabic localization without writes outside product copy', async () => {
+    const products = definitions.slice(0, 3).map((definition, index) => ({
+      ...legacyProduct(definition, [
+        {
+          id: randomUUID(),
+          url: '/media/seed',
+          altText: definition.altText,
+          sortOrder: 0,
+        },
+      ]),
+      id: randomUUID(),
+      isActive: index !== 1,
+      variants: productFixture(definition).variants.map((variant) => ({
+        ...variant,
+        id: randomUUID(),
+      })),
+    }));
+    products[2].title = definitions[2].title;
+    products[2].description = definitions[2].description;
+    const manual = {
+      ...productFixture(definitions[3]),
+      title: 'Manual',
+      description: 'Manual product',
+    };
+    const original = structuredClone([...products, manual]);
+    const args = ['--localize-arabic', '--count', '20'];
+    let failAfterSaving = true;
+    const calls = mockApi([...products, manual], async (request, path) => {
+      if (request.method !== 'PATCH') return;
+      const index = products.findIndex(
+        (entry) => path === `/admin/products/${entry.id}`,
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      const { title, description } = definitions[index];
+      const payload = await request.json();
+      expect(payload).toEqual({ title, description });
+      expect(
+        await validate(plainToInstance(UpdateProductDto, payload)),
+      ).toEqual([]);
+      Object.assign(products[index], payload);
+      if (failAfterSaving) {
+        failAfterSaving = false;
+        return new Response(null, { status: 503 });
+      }
+      return Response.json(products[index]);
+    });
+
+    const report = vi.fn();
+    await run(args, env, report);
+    expect([...products, manual]).toEqual(original);
+    expect(report).toHaveBeenCalledWith(
+      `${definitions[0].key}: update title and description to Arabic`,
+    );
+    expect(report).toHaveBeenCalledWith(
+      `${definitions[4].key}: absent; skipped`,
+    );
+    expect(calls.filter((call) => !call.startsWith('GET'))).toEqual([
+      'POST /auth/login',
+    ]);
+
+    await expect(run([...args, '--apply'], env, vi.fn())).rejects.toThrow(
+      'HTTP 503',
+    );
+    await run([...args, '--apply'], env, vi.fn());
+    await run([...args, '--apply'], env, vi.fn());
+    expect([...products, manual]).toEqual(
+      original.map((product, index) =>
+        index < products.length
+          ? {
+              ...product,
+              title: definitions[index].title,
+              description: definitions[index].description,
+            }
+          : product,
+      ),
+    );
+    const patches = products
+      .slice(0, 2)
+      .map((product) => `PATCH /admin/products/${product.id}`);
+    expect(
+      calls.filter(
+        (call) => !call.startsWith('GET') && call !== 'POST /auth/login',
+      ),
+    ).toEqual(patches);
+    expect(
+      calls.some((call) => /\/media\/|\/admin\/categories/.test(call)),
+    ).toBe(false);
+  });
+
+  it('refuses ambiguous ownership and ownership changes before PATCH', async () => {
+    const [definition] = definitions;
+    const product = legacyProduct(definition);
+    const manual = { ...product, id: 'manual', description: 'Manual copy' };
+    const args = ['--localize-arabic', '--count', '20', '--apply'];
+    let calls = mockApi([product, manual]);
+    await expect(run(args, env, vi.fn())).rejects.toThrow(
+      'Ambiguous or unowned',
+    );
+    expect(calls.some((call) => call.startsWith('PATCH'))).toBe(false);
+
+    calls = mockApi([product], async (_request, path) => {
+      if (path === `/admin/products/${product.id}`)
+        return Response.json({
+          ...product,
+          description: 'Ownership marker removed',
+        });
+    });
+    await expect(run(args, env, vi.fn())).rejects.toThrow(
+      'Product ownership changed',
+    );
+    expect(calls.some((call) => call.startsWith('PATCH'))).toBe(false);
+  });
+
+  it('requires --apply and exact hosted confirmation for Arabic localization', async () => {
+    const base = [
+      '--localize-arabic',
+      '--base-url',
+      'https://demo.example.test',
+    ];
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect(options(base)).toMatchObject({ localize: true, apply: false });
+    expect(
+      options([...base, '--confirm-remote', 'https://demo.example.test']).apply,
+    ).toBe(false);
+    await expect(run([...base, '--apply'], env, vi.fn())).rejects.toThrow(
+      '--confirm-remote',
+    );
+    await expect(
+      run(
+        [...base, '--apply', '--confirm-remote', 'https://demo.example.test/'],
+        env,
+        vi.fn(),
+      ),
+    ).rejects.toThrow('--confirm-remote');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      options([
+        ...base,
+        '--apply',
+        '--confirm-remote',
+        'https://demo.example.test',
+      ]).apply,
+    ).toBe(true);
+    expect(() => options([...base, '--repair-media'])).toThrow('separately');
   });
 
   it('validates counts, confirms the exact remote origin and parses Retry-After', () => {
@@ -410,12 +598,19 @@ describe('catalog demo seeder', () => {
       sortOrder: 2,
     };
     const replacement = { ...stale, id: 'new', url: '/media/new' };
-    const product = productFixture(definition, [stale, manual]);
+    const product = legacyProduct(definition, [stale, manual]);
     const originalVariants = structuredClone(product.variants);
     const asset = await readFile(assetFile);
     let valid = false;
     const calls = mockApi([product], async (request, path) => {
       const prefix = `/admin/products/${product.id}/images`;
+      if (
+        path === `/admin/products/${product.id}` &&
+        request.method === 'PATCH'
+      ) {
+        Object.assign(product, await request.json());
+        return Response.json(product);
+      }
       if (path === '/media/old') return new Response(null, { status: 404 });
       if (path === '/media/new') {
         expect(request.headers.get('cookie')).toBeNull();
@@ -437,6 +632,9 @@ describe('catalog demo seeder', () => {
         return new Response(null, { status: 204 });
       }
     });
+    await run(['--localize-arabic', '--count', '20', '--apply'], env, vi.fn());
+    expect(product.title).toBe(definition.title);
+    expect(product.description).toBe(definition.description);
     await run(['--repair-media'], env, vi.fn());
     expect(product.images).toEqual([stale, manual]);
     await expect(
