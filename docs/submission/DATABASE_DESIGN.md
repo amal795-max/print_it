@@ -1,6 +1,6 @@
 # Database design and ERD verification
 
-The exported [DATABASE_ERD.svg](DATABASE_ERD.svg) represents the implemented PostgreSQL schema after all nine existing TypeORM migrations. No migration was executed or edited while preparing it.
+The exported [DATABASE_ERD.svg](DATABASE_ERD.svg) represents the implemented PostgreSQL schema after all nine existing TypeORM migrations. The seeder and media repair use the existing Admin HTTP API and require no schema changes.
 
 ## Verification basis
 
@@ -28,6 +28,7 @@ The registry, data source, and migrations agree on 13 application tables: users,
 - The favorites migration now exists (`1795824004000`), although older architecture prose described it as future work. The submission ERD treats it as implemented.
 - The v1.4 Mermaid source originally omitted the implemented `otp_hash` and `otp_expires_at` columns. It was corrected before this export; OTP data is in PostgreSQL, while Redis stores sessions.
 - `docs/architecture/schema_review.sql` remains review DDL rather than an executable migration history. Migrations and entities are authoritative for the export.
-- Several schema-backed areas do not yet have APIs. A table/entity must not be interpreted as an implemented endpoint.
+- Favorites, catalog checkout, customer cancellation, and administrator fulfillment use the existing schema. The order-item review table exists while review endpoints remain pending.
+- On Render Free, Neon retains Catalog rows and image metadata independently of the local image files. Media repair uses the same product UUID and inserts a new image row and storage key before removing stale seed-owned metadata. [Media repair](../../demo/README.md)
 
-No live database introspection was performed, so migration application state and production data were not verified.
+GitHub Actions successfully applied all migrations in disposable PostgreSQL 16 and ran the Favorites E2E suite. Hosted Neon migration state and data were outside that test. [CI/CD](CI_CD.md)

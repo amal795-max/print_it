@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="920" viewBox="0 0 1440 920" role="img" aria-labelledby="title desc">
   <title id="title">Print It implemented system architecture</title>
-  <desc id="desc">Frontend clients communicate with a NestJS modular monolith backed by PostgreSQL, Redis sessions, SMTP email, and separate local storage for Catalog images and private Custom Request photos.</desc>
+  <desc id="desc">The customer frontend and admin dashboard use a NestJS backend on Render Free with Neon PostgreSQL, Redis sessions, Google Apps Script OTP, and ephemeral file storage. Local SMTP and memory sessions are available for local development.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#334155"/></marker>
     <marker id="demoArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#b45309"/></marker>
@@ -17,12 +17,12 @@
   <text class="h" x="58" y="140">Clients</text>
   <rect class="box" x="58" y="170" width="190" height="105" rx="10"/>
   <text class="h" x="76" y="202">Customer frontend</text>
-  <text class="small" x="76" y="226">Browser/mobile client</text>
-  <text class="small" x="76" y="246">Not included in this repo</text>
+  <text class="small" x="76" y="226">Customer web app</text>
+  <text class="small" x="76" y="246">160442/printit-project</text>
   <rect class="box" x="58" y="310" width="190" height="105" rx="10"/>
   <text class="h" x="76" y="342">Admin frontend</text>
-  <text class="small" x="76" y="366">Browser client</text>
-  <text class="small" x="76" y="386">Not included in this repo</text>
+  <text class="small" x="76" y="366">Operations dashboard</text>
+  <text class="small" x="76" y="386">160442/printit-dashboard</text>
   <rect class="muted" x="58" y="465" width="190" height="120" rx="10"/>
   <text class="h" x="76" y="497">HTTP contract</text>
   <text class="small" x="76" y="521">JSON + multipart</text>
@@ -30,7 +30,7 @@
   <text class="small" x="76" y="561">X-CSRF-Token on writes</text>
 
   <rect class="panel" x="315" y="105" width="720" height="680" rx="14" filter="url(#shadow)"/>
-  <text class="h" x="338" y="140">NestJS HTTP process</text>
+  <text class="h" x="338" y="140">NestJS on Render Free</text>
   <text class="small" x="580" y="140">Helmet · CORS · URI versioning · validation · exception filter</text>
 
   <rect class="muted" x="340" y="165" width="670" height="85" rx="10"/>
@@ -46,7 +46,7 @@
 
   <rect class="box" x="572" y="280" width="205" height="125" rx="10"/>
   <text class="h" x="590" y="311">Catalog</text>
-  <text class="small" x="590" y="335">Category reads and admin writes</text>
+  <text class="small" x="590" y="335">Public catalog and Favorites</text>
   <text class="small" x="590" y="354">Admin Products, Variants, Images</text>
   <text class="small" x="590" y="373">Image content at /media/{key}</text>
 
@@ -64,9 +64,9 @@
 
   <rect class="box" x="572" y="435" width="205" height="125" rx="10"/>
   <text class="h" x="590" y="466">Orders</text>
-  <text class="small" x="590" y="490">Owner-only reads</text>
+  <text class="small" x="590" y="490">Checkout, reads, cancellation</text>
   <text class="small" x="590" y="509">Snapshot pricing/address</text>
-  <text class="small" x="590" y="528">Atomic custom creation</text>
+  <text class="small" x="590" y="528">Admin fulfillment transitions</text>
 
   <rect class="demo" x="804" y="435" width="205" height="125" rx="10"/>
   <text class="h" x="822" y="466">Mock payments</text>
@@ -78,27 +78,27 @@
   <text class="h" x="360" y="632">Application/data access</text>
   <text class="small" x="360" y="657">TypeORM repositories + transactions + pessimistic locks</text>
   <text class="small" x="360" y="678">13 registered entities · synchronize: false · decimal SYP strings</text>
-  <text class="small" x="360" y="699">Local photo and Catalog image storage · MailerModule · express-session</text>
+  <text class="small" x="360" y="699">Separate local upload folders · OTP provider selection · express-session</text>
 
   <rect class="panel" x="1080" y="105" width="325" height="680" rx="14" filter="url(#shadow)"/>
   <text class="h" x="1105" y="140">Data and integrations</text>
   <rect class="data" x="1105" y="170" width="275" height="105" rx="10"/>
-  <text class="h" x="1123" y="201">PostgreSQL</text>
+  <text class="h" x="1123" y="201">Neon PostgreSQL</text>
   <text class="small" x="1123" y="225">Users, catalog, requests,</text>
-  <text class="small" x="1123" y="245">quotes, orders, payments</text>
+  <text class="small" x="1123" y="245">quotes, orders, payments, Favorites</text>
 
   <rect class="data" x="1105" y="305" width="275" height="95" rx="10"/>
   <text class="h" x="1123" y="336">Redis</text>
   <text class="small" x="1123" y="360">Default server-side session store</text>
-  <text class="small" x="1123" y="380">External service in production</text>
+  <text class="small" x="1123" y="380">Hosted session infrastructure</text>
 
   <rect class="external" x="1105" y="430" width="275" height="100" rx="10"/>
-  <text class="h" x="1123" y="461">SMTP email</text>
-  <text class="small" x="1123" y="485">OTP delivery via Nodemailer</text>
-  <text class="small" x="1123" y="505">Configurable; not live-verified</text>
+  <text class="h" x="1123" y="461">OTP email</text>
+  <text class="small" x="1123" y="485">Hosted · Google Apps Script over HTTPS</text>
+  <text class="small" x="1123" y="505">Local · SMTP via Nodemailer</text>
 
   <rect class="data" x="1105" y="560" width="275" height="95" rx="10"/>
-  <text class="h" x="1123" y="591">Local file storage</text>
+  <text class="h" x="1123" y="591">Ephemeral file storage</text>
   <text class="small" x="1123" y="615">.custom-request-uploads/ · private</text>
   <text class="small" x="1123" y="635">.product-image-uploads/ · Catalog</text>
 
@@ -117,6 +117,6 @@
   <rect class="panel" x="35" y="815" width="1370" height="72" rx="10"/>
   <line x1="60" y1="843" x2="115" y2="843" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/><text class="small" x="128" y="848">Implemented runtime dependency / communication</text>
   <line x1="460" y1="843" x2="515" y2="843" stroke="#b45309" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#demoArrow)"/><text class="small" x="528" y="848">Development or demo-only implementation</text>
-  <rect x="865" y="829" width="26" height="26" class="external"/><text class="small" x="902" y="848">Configured external integration; production not verified</text>
-  <text class="small" x="60" y="873">Not implemented: real payment provider, production object storage, active Observe integration, automatic deployment.</text>
+  <rect x="865" y="829" width="26" height="26" class="external"/><text class="small" x="902" y="848">Configured provider integration</text>
+  <text class="small" x="60" y="873">Explicit demo commands seed the catalog and restore marked WebP uploads after ephemeral file loss.</text>
 </svg>

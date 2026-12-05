@@ -1,23 +1,19 @@
 # CI/CD
 
-## Current pipeline
+## GitHub Actions
 
-The [GitHub Actions workflow](../../.github/workflows/ci.yml) runs both verification jobs on pushes and pull requests. Each job uses Node.js 22 and installs dependencies with `npm ci`.
+The workflow runs on pushes and pull requests. Both jobs use Node.js 22 and install locked dependencies with `npm ci`. [Backend CI workflow](../../.github/workflows/ci.yml)
 
-- `verify` runs lint, the unit and HTTP tests, TypeScript checking, and the Nest build.
-- `postgres-e2e` starts an isolated PostgreSQL 16 service and waits for it to respond over TCP. It passes the mapped port to `npm run test:e2e`. The suite creates an empty database, applies the real TypeORM migrations, runs the Favorites HTTP tests, and drops the database it created. [Testing](TESTING.md#postgresql-e2e)
+- `verify` runs lint, the Vitest unit and HTTP suites, TypeScript checking, and the Nest build.
+- `postgres-e2e` waits for a PostgreSQL 16 service, passes its mapped loopback port to `npm run test:e2e`, and runs the Favorites E2E suite with real migrations and memory sessions. The suite creates and drops its own disposable database.
 
-The PostgreSQL service uses test-only credentials declared in the workflow. The E2E job uses the application's memory session store. Hosted execution of the new job is pending.
+Both jobs passed on `master` at `fae6f16`, including the migration and PostgreSQL E2E step. The submission refresh has local verification results recorded separately. [GitHub Actions run 47551430477](https://github.com/amal795-max/print_it/actions/runs/47551430477) · [Testing evidence](TESTING.md)
 
-## Build and release process
+## Hosted demo and release
 
-- Local and CI builds use `npm run build` (`nest build`) and produce ignored `dist/` output.
-- Production start is `npm run start:prod`, which runs `node dist/main` after a successful build.
-- Runtime configuration is injected through environment variables. Secrets must be held by the target environment, not committed.
-- The workflow applies PostgreSQL migrations to its disposable test database. Migrations on deployed databases remain operator-controlled.
+The hosted backend runs on Render Free with Neon PostgreSQL and Redis-backed sessions. The customer frontend and admin dashboard have separate repositories and release lifecycles. GitHub Actions verifies the backend. Render configuration and deploy timing are managed outside this workflow. [Hosted API](https://print-it-g3bv.onrender.com/api/docs) · [Customer frontend](https://github.com/160442/printit-project) · [Admin dashboard](https://github.com/160442/printit-dashboard)
 
-## Deployment status
-
-The workflow performs verification only. The project has no configured automatic deployment target.
-
-Before adding deployment, a human must choose the hosting/database/Redis/SMTP/storage architecture, configure secrets and HTTPS/cookie behavior, add health/readiness checks and rollback procedures, replace local attachment storage, and validate migrations against a disposable environment.
+- `npm run build` produces ignored `dist/` output. `npm run start:prod` starts `node dist/main`.
+- Runtime secrets live in the target environment. Applying migrations to the hosted database is an operator-controlled step.
+- Hosted OTP uses Google Apps Script over HTTPS. Local SMTP remains configurable. [Mail setup](../../integrations/apps-script/README.md)
+- On Render Free, uploaded Catalog media and private photos live on the ephemeral filesystem. After the final deployment, preview and run the authenticated demo seeder when the demo needs data. After file loss, run the explicit media repair. These commands are separate from the build, startup, and deploy workflow. [Demo runbook](../../demo/README.md) · [Render Free filesystem behavior](https://render.com/docs/free#local-files-lost-on-redeploy)
