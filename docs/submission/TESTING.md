@@ -12,7 +12,7 @@ Unit and HTTP tests live beside the implementation they exercise. The PostgreSQL
 | OTP providers | `src/authentication/otp/*.spec.ts`, `test/apps-script-otp.spec.ts` | Provider selection, injected SMTP and Apps Script results, deadlines, resend and activation behavior, and Apps Script handler behavior. |
 | Storage | `src/custom-requests/attachment-storage.spec.ts`, `src/product-images/product-image.storage.spec.ts` | Temporary files, path and symlink rejection, and attachment length checks. |
 | Database-related/offline | `src/users/user.entity.spec.ts`, `src/database/*.spec.ts`, service specs | TypeORM metadata, generated SQL, ordered migration SQL, constraints/relations, transaction and locking behavior through mocks/offline data sources |
-| PostgreSQL E2E | `test/favorites.e2e-spec.ts`, `test/orders.e2e-spec.ts`, `test/custom-manufacturing.e2e-spec.ts` | Runs Nest HTTP and real TypeORM repositories against disposable PostgreSQL databases with all application migrations. Covers Favorites, Catalog Orders, and Custom Manufacturing. |
+| PostgreSQL E2E | `test/favorites.e2e-spec.ts`, `test/orders.e2e-spec.ts`, `test/custom-manufacturing.e2e-spec.ts` | Runs Nest HTTP and real TypeORM repositories against disposable PostgreSQL databases with all application migrations. Covers Favorites, Catalog Orders, Custom Manufacturing, and the persistent inbox. |
 | PostgreSQL concurrency and rollback | `test/orders.e2e-spec.ts`, `test/custom-manufacturing.e2e-spec.ts` | Uses independent authenticated sessions and waits for PostgreSQL to report both requests blocked on a fixture transaction. Asserts committed rows, exact quantities, and transaction rollback. |
 | Redis and worker integration | `test/order-notifications.e2e-spec.ts` | Uses real BullMQ and a separate worker with disposable Redis and PostgreSQL. Delivery runs in dry-run mode. A separate resilience case uses a stalled local TCP fixture. |
 | Catalog performance smoke | `test/catalog-performance.e2e-spec.ts` | Opt-in sequential loopback requests against a seeded PostgreSQL database. Records Category and Product listing latency and validates Product pagination. |
@@ -33,13 +33,39 @@ PRINT_IT_E2E_PG_PORT=55439 npm run test:e2e
 docker stop print-it-postgres-e2e
 ```
 
-The shared harness requires an explicit loopback PostgreSQL port and the test bootstrap database. It creates a uniquely named database from an empty template, applies all nine TypeORM migrations, and drops the database on teardown. Orders and Custom Manufacturing create a fresh app and database per case so the real login throttle stays active with independent counters. The E2E runner and Nest test startup skip environment files and use in-memory sessions. Custom Manufacturing uses real local attachment storage rooted in a temporary directory, removed after each case.
+The shared harness requires an explicit loopback PostgreSQL port and the test bootstrap database. It creates a uniquely named database from an empty template, applies all ten TypeORM migrations, and drops the database on teardown. Orders and Custom Manufacturing create a fresh app and database per case so the real login throttle stays active with independent counters. The E2E runner and Nest test startup skip environment files and use in-memory sessions. Custom Manufacturing uses real local attachment storage rooted in a temporary directory, removed after each case.
 
 - **Favorites.** Four cases cover anonymous access, unverified login, session rotation and CSRF, invalid input, Customer and Admin ownership isolation, concurrent and repeated PUTs, idempotent DELETEs, visibility changes, stable pagination, and public product response fields.
-- **Catalog Orders.** Eleven cases cover authenticated checkout, post-login CSRF, server-owned prices and exact decimal totals, order privacy, cancellations, simulated payments, and Admin fulfillment. Concurrent checkout with the same key stores one order and one item. Two customers who order the last unit produce one confirmed order and one pending order. PostgreSQL retains one successful attempt, zero units of the scarce variant, and a single deduction from the second variant in the cart. Two sessions paying for one order receive a replay with the same key or a conflict with different keys, with one successful attempt and one stock deduction. Competing Admin updates commit once and invalid transitions preserve the committed state. A failed payment preserves stock and can be followed by a successful payment. A case-local PostgreSQL constraint rejects the final confirmation write and verifies rollback of both the inventory update and payment attempt. Retrying the same key succeeds after removing the fixture constraint.
+- **Catalog Orders.** Thirteen cases cover authenticated checkout, post-login CSRF, server-owned prices and exact decimal totals, order privacy, cancellations, simulated payments, Admin fulfillment, and the persistent inbox. Concurrent checkout with the same key stores one order and one item. Two customers who order the last unit produce one confirmed order and one pending order. PostgreSQL retains one successful attempt, zero units of the scarce variant, and a single deduction from the second variant in the cart. Two sessions paying for one order receive a replay with the same key or a conflict with different keys, with one successful attempt and one stock deduction. Competing Admin updates commit once and invalid transitions preserve the committed state. A failed payment preserves stock and can be followed by a successful payment. A case-local PostgreSQL constraint rejects the final confirmation write and verifies rollback of both the inventory update and payment attempt. Retrying the same key succeeds after removing the fixture constraint.
 - **Custom Manufacturing.** Six cases cover upload and retrieval of a valid private PNG, Admin review and quoting, Customer quote and shipping preview, acceptance, one custom order and item, payment without catalog stock deduction, and Admin fulfillment through delivery. A second customer receives `404` for the private request, attachment, quote, shipping preview, decision, and order. The concurrent issuance case persists one quote, and concurrent acceptance returns the same committed order with one line. An expired or declined quote cannot create an order. A stale shipping fee rolls back the acceptance and permits a later retry.
 
 The Orders list returns an integer at `pagination.total`, as described by runtime Swagger. The canonical `OrderList` references a shared schema that declares a decimal string. The canonical Customer order and payment routes also omit the `403` responses documented in runtime Swagger for role and CSRF rejection, where applicable. The E2E assertions capture the existing HTTP behavior. [Canonical OpenAPI](../api/openapi.yaml) · [Runtime Swagger](../../swagger.yaml)
+
+## Persistent notification verification
+
+Local verification on 2026-12-06 used Node.js 24.22.1, Vitest 4.1.12, disposable PostgreSQL 16.15, and disposable Redis 7.0.15. The PostgreSQL HTTP run used in-memory sessions and disabled the email queue. The separate two-case Redis run used the existing dry-run worker and a stalled loopback connection.
+
+| Check | Local result |
+| --- | --- |
+| `NODE_ENV=test npm test` | 411 passing tests in 43 files, including four notification HTTP cases |
+| `NODE_ENV=test npm run test:cov` | 411 passing tests in 43 files |
+| `PRINT_IT_E2E_PG_PORT=55439 npm run test:e2e` | 23 passing cases, with two Redis cases and the performance smoke skipped |
+| `PRINT_IT_E2E_PG_PORT=55439 PRINT_IT_E2E_REDIS_PORT=56379 npm run test:e2e -- test/order-notifications.e2e-spec.ts` | 2 passing Redis worker and stalled-connection cases |
+| Full E2E with both disposable ports | 25 passing cases in four files, with the opt-in performance smoke skipped |
+| TypeORM migration up, down, and reapply | Verified the table and indexes after apply, the original nine migrations and Orders table after revert, and successful reapplication |
+| TypeScript, build, lint, and `git diff --check` | Passed. Lint reported 28 existing warnings. |
+| Swagger validation and export parity | Both YAML documents and the JSON export passed the OpenAPI 3.0 meta-schema. The served `/api/docs-json` matched the checked-in JSON, with 56 operations on 40 paths. |
+
+Ports in the commands above are reproducible examples. The local run selected free loopback ports. The notification cases confirm that a rejected transition leaves no new notification, a failing insert rolls back the order, competing transitions create one notification, and PostgreSQL rejects a duplicate directly. The Custom Manufacturing case covers all four notification statuses. The inbox cases cover a new session, tied timestamps, stale CSRF, anonymous access, cross-customer and Admin isolation, concurrent and repeated mark-read requests, and recipient-scoped read-all and counts. The Redis regressions verify that the in-app row survives both normal queue use and a connection stall.
+
+| V8 metric | Covered / total | Coverage |
+| --- | ---: | ---: |
+| Lines | 1,620 / 2,020 | 80.19% |
+| Branches | 832 / 1,153 | 72.15% |
+| Functions | 467 / 574 | 81.35% |
+| Statements | 1,686 / 2,110 | 79.90% |
+
+The backend HTTP and worker tests use synthetic accounts and mock payments. Frontend UI integration, real email, and hosted migrations remain unverified for this change. [Local Swagger demo](../../README.md#in-app-notifications-swagger-demo)
 
 ## Submission verification
 

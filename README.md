@@ -1,6 +1,6 @@
 # Print It backend
 
-Print It is a NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. It implements cookie-session authentication, email OTP verification, public catalog browsing, Favorites, admin catalog management, private custom-manufacturing requests, quotes, catalog checkout, customer cancellation, admin fulfillment, and explicitly gated mock payments.
+Print It is a NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. It implements cookie-session authentication, email OTP verification, public catalog browsing, Favorites, admin catalog management, private custom-manufacturing requests, quotes, catalog checkout, customer cancellation, admin fulfillment, persistent in-app notifications, and explicitly gated mock payments.
 
 ## Project repositories
 
@@ -39,6 +39,7 @@ The canonical target contract is [docs/api/openapi.yaml](docs/api/openapi.yaml).
 | `src/products/`, `src/product-variants/`, `src/product-images/` | Public and Admin products, variants, uploads, published and draft image delivery |
 | `src/custom-requests/` | Customer submissions and private attachments |
 | `src/quotes/`, `src/orders/`, `src/payments/` | Quote, order, and demo-payment workflows |
+| `src/notifications/` | Recipient inbox, unread count, and read timestamps |
 | `src/database/` | Entity registry, migrations, and guarded development seeding |
 | `demo/` | Authenticated Arabic Catalog seeder, media recovery runbook, and WebP assets |
 | `test/` | PostgreSQL E2E suites, opt-in performance smoke test, and demo tooling tests |
@@ -87,6 +88,22 @@ The example uses the backend's fallback port `3003`. The server accepts one CORS
 Unsafe requests require the session cookie and `X-CSRF-Token` from `GET /api/v1/auth/csrf-token`. Login regenerates the session, so fetch a new token after login. The `CSRF_DISABLED=true` or `1` override applies only in `development` or `test`.
 
 For OTP delivery on Render Free, see the [Apps Script setup and SMTP rollback guide](integrations/apps-script/README.md).
+
+## In-app notifications Swagger demo
+
+On an approved local PostgreSQL target, run `npm run migration:run` before starting this version. Migration `1795824006000` adds the notifications table. To revert that migration on a disposable target where it is the latest applied migration, run `npm run migration:revert`. Reverting drops the stored inbox and read timestamps. Reapply with `npm run migration:run`.
+
+Start the development backend with `SESSION_STORE=memory`, `MOCK_PAYMENTS_ENABLED=true`, `CSRF_DISABLED=false`, and `ORDER_NOTIFICATIONS_ENABLED=false`. Use a migrated database with a published in-stock variant, an existing verified Admin, and two existing verified customers. The in-app demo uses those accounts to avoid OTP delivery and can run with PostgreSQL as its only external service.
+
+1. Open [local Swagger UI](http://localhost:3003/api/docs) in a customer browser profile. Execute `GET /auth/csrf-token`, paste the result into **Authorize → CsrfToken**, and use `POST /auth/login` with the existing customer credentials. Run `GET /auth/csrf-token` again and replace the token in **Authorize**. The browser supplies the session cookie.
+2. Use `GET /products` and `GET /products/{id}` to find an active in-stock variant. Execute `POST /orders` with a new `Idempotency-Key`, an item with that variant ID and quantity 1, and the required shipping address. With the returned order ID and a new idempotency key, execute `POST /orders/{id}/payment-attempts` with `{"testScenario":"SUCCESS"}`. The order becomes `CONFIRMED`.
+3. Open local Swagger in a separate Admin profile. Bootstrap CSRF, log in with the verified Admin, and refresh the token for that profile.
+4. In the Admin profile, execute `PATCH /admin/orders/{id}` with `{"status":"READY_FOR_DELIVERY"}` for the stock-only order.
+5. Back in the customer profile, execute `GET /notifications?page=1&limit=20` and find the Arabic notification by `orderId`. Record its notification `id` and check `GET /notifications/unread-count`.
+6. Execute `PATCH /notifications/{id}/read` with the notification UUID, session CSRF token, and an empty body. Compare `readAt` on a repeated PATCH and verify the count decreases by one.
+7. In a third profile, log in as the second customer and refresh their CSRF token. Check their inbox and try the same `PATCH /notifications/{id}/read`. Expect `404 NOT_FOUND` for the first customer's notification.
+
+The backend API is implemented independently of the customer and Admin frontends. The Swagger recipe uses the backend directly. Frontend UI integration remains unverified. [Notification contract and examples](docs/api/API_HANDOFF.md#persistent-in-app-notifications)
 
 ## Optional local order notification demo
 
@@ -166,7 +183,7 @@ Dry-run mode logs order and transition identifiers. For a controlled local SMTP 
 
 Each job contains the order ID and the actual previous and next statuses. The worker reads the current order and verified customer from PostgreSQL and skips an outdated status or an ineligible recipient. BullMQ uses at-least-once processing with three attempts and exponential delays of one and two seconds. The deterministic ID suppresses duplicates while the original job is retained. BullMQ prunes completed and failed jobs as new jobs finish, using a 24-hour age limit and a 1,000-job count limit for each state. If SMTP accepts a message and the worker fails before recording completion, a retry can send a duplicate.
 
-Enqueue is best-effort after the commit. A crash or Redis outage in that gap can lose the notification, and a timed-out Redis command may already have been accepted. The committed HTTP result still succeeds, with enqueue failures reported in the backend log.
+Email enqueue is best-effort after commit. A crash or Redis outage in that gap can lose the email job, and a timed-out Redis command may already have been accepted. The order update and in-app notification are already committed, and enqueue failures appear in the backend log.
 
 ## Verification
 
@@ -181,9 +198,9 @@ npm run audit:production
 npm run audit:dependencies
 ```
 
-`npm run test:e2e` runs 21 standard cases through Nest HTTP and migrated disposable PostgreSQL 16 databases. The Catalog Orders and Custom Manufacturing suites verify real database contention, rollback, ownership, and fulfillment with authenticated sessions and CSRF. Set the disposable Redis port to enable two more notification cases. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
+`npm run test:e2e` runs 23 standard cases through Nest HTTP and migrated disposable PostgreSQL 16 databases. The Catalog Orders and Custom Manufacturing suites verify real database contention, rollback, ownership, fulfillment, and in-app notifications with authenticated sessions and CSRF. Set the disposable Redis port to enable two more worker regressions. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
 
-- **Local verification.** The hardening run passed 407 unit, offline, CLI, and HTTP tests, 21 standard PostgreSQL cases, two Redis notification cases, and one sequential Catalog smoke case. V8 measured 79.94% line, 72.00% branch, 81.19% function, and 79.69% statement coverage. [Testing evidence](docs/submission/TESTING.md) · [Performance measurements](docs/submission/PERFORMANCE_OPTIMIZATION.md)
+- **Local verification.** The notifications worktree passed 411 unit, offline, CLI, and HTTP tests, 23 standard PostgreSQL cases, and two Redis worker regressions. V8 measured 80.19% line, 72.15% branch, 81.35% function, and 79.90% statement coverage. [Testing evidence](docs/submission/TESTING.md#persistent-notification-verification) · [Historical performance measurements](docs/submission/PERFORMANCE_OPTIMIZATION.md)
 - **GitHub Actions.** The updated workflow uploads coverage reports, enables notification E2E with Redis 7 and PostgreSQL 16, and publishes dependency audit outcomes. Local verification covers the checks. The submitted baseline has historical hosted CI evidence. [Workflow and audit findings](docs/submission/CI_CD.md)
 - **Hosted demonstration.** The project handoff records manual confirmation of a real verification email via Google Apps Script on Render. Hosted checkout, browser integration, and hosted performance are outside the recorded automated evidence. [Deployment and verification](docs/submission/CI_CD.md)
 
@@ -194,4 +211,4 @@ npm run audit:dependencies
 - The Render Free demo uses Neon PostgreSQL, Redis-backed sessions and Google Apps Script OTP delivery. Local SMTP is supported. [Deployment and verification](docs/submission/CI_CD.md)
 - `@nestjs/observe` is a dependency but is not registered or initialized; this repository does not establish active Observe instrumentation.
 - Render Free can discard local uploads on a restart, redeploy, or spin-down. The operator CLI seeds Arabic products and variants and can recover seed-managed Catalog images. Preview a local repair with `npm run seed:catalog -- --base-url http://localhost:3003 --repair-media`. Apply with `--apply` and add `--confirm-remote` with the exact origin for a hosted backend. [Catalog seeding and recovery runbook](demo/README.md)
-- The order notification worker is an optional local demonstration. WebSockets, production payment gateways, persistent media storage, and load testing are outside the implemented submission scope.
+- The in-app inbox records new Admin fulfillment transitions. Earlier transitions have no backfill. The separate BullMQ email worker is an optional local demonstration. WebSockets, production payment gateways, persistent media storage, and load testing are outside the implemented submission scope.

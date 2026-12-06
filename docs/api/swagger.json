@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Print It API",
-    "description": "RESTful API for a 3D-printing platform for small parts and household replacement components.\nThe served reference covers implemented Auth, Catalog categories, Admin Catalog products/variants/images,\nadmin user-list, Favorites, Custom Requests, Quotes, customer order retrieval, and demo-only mock payment routes.\nThe canonical target contract is maintained in docs/api/openapi.yaml.\n",
+    "description": "RESTful API for a 3D-printing platform for small parts and household replacement components.\nThe served reference covers implemented Auth, Catalog categories, Admin Catalog products/variants/images,\nadmin user-list, Favorites, Custom Requests, Quotes, Orders, Notifications, and demo-only mock payment routes.\nThe canonical target contract is maintained in docs/api/openapi.yaml.\n",
     "version": "1.0.0",
     "contact": {
       "name": "Backend Team - Missing Piece"
@@ -58,6 +58,10 @@
     {
       "name": "Payments",
       "description": "Demo-only mock payments; no real charge or external provider"
+    },
+    {
+      "name": "Notifications",
+      "description": "Persistent Arabic order status notifications for the verified recipient"
     }
   ],
   "components": {
@@ -2192,6 +2196,117 @@
               "SYP"
             ],
             "description": "New Syrian pound."
+          }
+        }
+      },
+      "Notification": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "orderId",
+          "type",
+          "title",
+          "message",
+          "readAt",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ORDER_STATUS_CHANGED"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "NotificationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "page",
+              "limit",
+              "total"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "NotificationUnreadCount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "NotificationReadAllResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "updatedCount"
+        ],
+        "properties": {
+          "updatedCount": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }
@@ -6062,6 +6177,346 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "List my notifications",
+        "operationId": "listNotifications",
+        "description": "List notifications for the verified session user by createdAt descending, then UUID descending. Empty pages return an empty data array. Total counts all notifications for the recipient.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of notifications for the current recipient.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationList"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "id": "94b7f068-4405-46f9-af65-6c5c9b0d6b7f",
+                      "orderId": "ec9ecd25-7045-46ef-ac02-77d767c128dc",
+                      "type": "ORDER_STATUS_CHANGED",
+                      "title": "طلبك جاهز للتسليم",
+                      "message": "أصبح طلبك جاهزاً للتسليم.",
+                      "readAt": null,
+                      "createdAt": "2026-12-06T12:30:00.000Z"
+                    }
+                  ],
+                  "pagination": {
+                    "page": 1,
+                    "limit": 20,
+                    "total": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, repeated, or unexpected pagination input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Email is not verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Count my unread notifications",
+        "operationId": "getNotificationUnreadCount",
+        "description": "Counts unread notifications for the verified session user. Clients can poll every 30–60 seconds.",
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unread count for the current recipient.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationUnreadCount"
+                },
+                "example": {
+                  "count": 1
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Email is not verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/notifications/{id}/read": {
+      "patch": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Mark my notification as read",
+        "operationId": "markNotificationRead",
+        "description": "Send no request body. Repeating the operation preserves the first readAt timestamp.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recipient’s notification with its read timestamp.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notification"
+                },
+                "example": {
+                  "id": "94b7f068-4405-46f9-af65-6c5c9b0d6b7f",
+                  "orderId": "ec9ecd25-7045-46ef-ac02-77d767c128dc",
+                  "type": "ORDER_STATUS_CHANGED",
+                  "title": "طلبك جاهز للتسليم",
+                  "message": "أصبح طلبك جاهزاً للتسليم.",
+                  "readAt": "2026-12-06T12:31:00.000Z",
+                  "createdAt": "2026-12-06T12:30:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required after the CSRF check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid session-bound CSRF token or unverified session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Notification not found for the current recipient.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      }
+    },
+    "/notifications/read-all": {
+      "patch": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Mark all my notifications as read",
+        "operationId": "markAllNotificationsRead",
+        "description": "Send no request body. Only unread notifications for the verified session user are updated. Repeating the operation returns zero when no new notifications are unread.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Number of notifications newly marked as read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationReadAllResult"
+                },
+                "example": {
+                  "updatedCount": 1
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required after the CSRF check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid session-bound CSRF token or unverified session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
           }
         }
       }

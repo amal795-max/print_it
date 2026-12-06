@@ -45,7 +45,7 @@ The smoke run measures the current listing implementation as a whole. The separa
 
 ## Optional local background queue
 
-When enabled, the Admin fulfillment route commits the order transition in PostgreSQL, then makes a best-effort enqueue attempt on a local Redis-backed BullMQ queue. The API waits up to one second for Redis to acknowledge the job. An enqueue failure is logged and the API still returns the successful order update. A crash between commit and enqueue can lose the notification.
+When enabled, the Admin fulfillment route makes a best-effort email enqueue attempt on a local Redis-backed BullMQ queue after the order update and in-app notification commit. The API waits up to one second for Redis to acknowledge the job. An enqueue failure is logged and the API still returns the successful order update. A crash between commit and enqueue can lose the email job.
 
 A separate worker processes order-status notifications asynchronously and defaults to dry-run delivery. BullMQ allows up to three processing attempts for retryable failures, with exponential backoff of one second before the first retry and two seconds before the second. The local integration test used real Redis and a separate worker process, observing a delayed retry followed by dry-run completion. The listing benchmark did not measure queue latency or throughput. The queue is disabled by default, available only in local development and test, and disabled in production and on Render. [Local Redis verification](TESTING.md#optional-local-order-notification-demo)
 

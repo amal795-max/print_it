@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { UserRole } from '../src/authentication/roles/user-role.enum.js';
 import { CustomRequest } from '../src/custom-requests/custom-request.entity.js';
 import { RequestAttachment } from '../src/custom-requests/request-attachment.entity.js';
+import { Notification } from '../src/notifications/notification.entity.js';
 import { OrderItem } from '../src/orders/order-item.entity.js';
 import { Order } from '../src/orders/order.entity.js';
 import { PaymentAttempt } from '../src/payments/payment-attempt.entity.js';
@@ -281,15 +282,32 @@ describe('Custom manufacturing with migrated PostgreSQL', () => {
         .send({ status });
     const { body: invalid } = await advance('READY_FOR_DELIVERY').expect(409);
     expect(invalid.error.code).toBe('INVALID_STATE');
-    for (const status of [
+    const notifications = dataSource.getRepository(Notification);
+    await expect(notifications.countBy({ orderId })).resolves.toBe(0);
+    const fulfillmentStatuses = [
       'IN_PROGRESS',
       'READY_FOR_DELIVERY',
       'SHIPPED',
       'DELIVERED',
-    ]) {
+    ];
+    for (const status of fulfillmentStatuses) {
       const { body } = await advance(status).expect(200);
       expect(body).toMatchObject({ id: orderId, status });
     }
+    await expect(notifications.findBy({ orderId })).resolves.toEqual(
+      expect.arrayContaining(
+        fulfillmentStatuses.map((orderStatus) =>
+          expect.objectContaining({
+            recipientId: user.id,
+            orderStatus,
+            readAt: null,
+          }),
+        ),
+      ),
+    );
+    await owner.agent
+      .get('/api/v1/notifications/unread-count')
+      .expect(200, { count: 4 });
     await expect(
       orders.findOneByOrFail({ id: orderId }),
     ).resolves.toMatchObject({ status: 'DELIVERED' });

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1420" viewBox="0 0 1600 1420" role="img" aria-labelledby="title desc">
   <title id="title">Print It implemented PostgreSQL entity relationship diagram</title>
-  <desc id="desc">Thirteen implemented application tables, their key columns, constraints, and foreign-key relationships after the existing migrations.</desc>
+  <desc id="desc">Fourteen implemented application tables, their key columns, constraints, and foreign-key relationships after ten migrations. Notifications reference both the recipient and the order.</desc>
   <defs>
     <marker id="one" markerWidth="10" markerHeight="12" refX="2" refY="6" orient="auto"><path d="M2 1 V11" stroke="#475569" stroke-width="2"/></marker>
     <marker id="many" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path d="M10 7 L1 1 M10 7 L1 7 M10 7 L1 13" stroke="#475569" stroke-width="1.7" fill="none"/></marker>
@@ -11,7 +11,7 @@
   </defs>
   <rect class="bg" width="1600" height="1420"/>
   <text class="title" x="35" y="42">Print It — implemented PostgreSQL ERD</text>
-  <text class="sub" x="35" y="68">13 application tables · entities + nine migrations · PK/FK/UK and high-value checks · reviewed 2026-12-02</text>
+  <text class="sub" x="35" y="68">14 application tables · entities + ten migrations · PK/FK/UK and high-value checks · reviewed 2026-12-06</text>
 
   <!-- Relationships are drawn behind table cards. -->
   <path class="rel" d="M200 390 V500"/><text class="label" x="208" y="455">customer</text>
@@ -31,6 +31,8 @@
   <path class="rel" d="M1360 600 V680"/><text class="label" x="1368" y="645">catalog source</text>
   <path class="rel11" d="M1360 1060 V1120"/><text class="label" x="1368" y="1095">0..1 review</text>
   <path class="rel" d="M350 390 H385 V1360 H1280 V1340"/><text class="label" x="392" y="1349">reviewer</text>
+  <path class="relCascade" d="M30 350 H16 V1160 H30"/><text class="label" x="29" y="992">recipient · CASCADE</text>
+  <path class="relCascade" d="M790 1005 H765 V1195 H370"/><text class="label" x="490" y="1184">related order · CASCADE</text>
 
   <!-- USERS -->
   <g filter="url(#shadow)"><rect class="table" x="30" y="100" width="340" height="290" rx="8"/><rect class="head" x="30" y="100" width="340" height="38" rx="8"/><rect class="head" x="30" y="128" width="340" height="10"/><text class="th" x="48" y="125">users</text></g>
@@ -83,6 +85,26 @@
   <!-- REVIEWS -->
   <g filter="url(#shadow)"><rect class="table" x="1170" y="1120" width="380" height="220" rx="8"/><rect class="head3" x="1170" y="1120" width="380" height="38" rx="8"/><rect class="head3" x="1170" y="1148" width="380" height="10"/><text class="th" x="1188" y="1145">order_item_reviews</text></g>
   <text class="col" x="1188" y="1180">PK id                 UUID</text><text class="col" x="1188" y="1201">FK/UK order_item_id   UUID</text><text class="col" x="1188" y="1222">FK customer_id        UUID</text><text class="col" x="1188" y="1243">   rating             1..5</text><text class="col" x="1188" y="1264">   comment            text?</text><text class="col" x="1188" y="1285">   created_at         timestamptz</text><text class="note" x="1188" y="1313">One review per order item.</text>
+
+  <!-- NOTIFICATIONS -->
+  <g filter="url(#shadow)">
+    <rect class="table" x="30" y="1010" width="340" height="315" rx="8"/>
+    <rect class="head3" x="30" y="1010" width="340" height="38" rx="8"/>
+    <rect class="head3" x="30" y="1038" width="340" height="10"/>
+    <text class="th" x="48" y="1035">notifications</text>
+  </g>
+  <text class="col" x="48" y="1068">PK id            UUID</text>
+  <text class="col" x="48" y="1089">FK recipient_id  UUID</text>
+  <text class="col" x="48" y="1110">FK order_id      UUID</text>
+  <text class="col" x="48" y="1131">   type          ORDER_STATUS_CHANGED</text>
+  <text class="col" x="48" y="1152">   order_status  varchar(24)</text>
+  <text class="col" x="48" y="1173">   title, message text</text>
+  <text class="col" x="48" y="1194">   read_at       timestamptz?</text>
+  <text class="col" x="48" y="1215">   created_at    timestamptz</text>
+  <text class="note" x="48" y="1241">UK (order_id, order_status)</text>
+  <text class="note" x="48" y="1261">Index (recipient_id, created_at DESC, id DESC)</text>
+  <text class="note" x="48" y="1281">Partial index (recipient_id, id) for unread rows</text>
+  <text class="note" x="48" y="1301">Four forward fulfillment statuses allowed</text>
 
   <rect class="legend" x="30" y="1355" width="1520" height="45" rx="8"/>
   <text class="note" x="50" y="1382">Notation: PK primary key · FK foreign key · UK unique · ? nullable · blue identity · green catalog · purple manufacturing/commerce · gray 1-to-many · purple 1-to-0..1 · green CASCADE.</text>

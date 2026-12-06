@@ -6,6 +6,7 @@ import { CreateCustomManufacturingSchema1795824002000 } from './migrations/17958
 import { CreateCommerceSchema1795824003000 } from './migrations/1795824003000-CreateCommerceSchema.js';
 import { CreateUserFavoriteProducts1795824004000 } from './migrations/1795824004000-CreateUserFavoriteProducts.js';
 import { AddCustomRequestPreferences1795824005000 } from './migrations/1795824005000-AddCustomRequestPreferences.js';
+import { CreateNotifications1795824006000 } from './migrations/1795824006000-CreateNotifications.js';
 
 const groups = [
   {
@@ -23,6 +24,10 @@ const groups = [
   {
     migration: new CreateUserFavoriteProducts1795824004000(),
     tables: ['user_favorite_products'],
+  },
+  {
+    migration: new CreateNotifications1795824006000(),
+    tables: ['notifications'],
   },
 ];
 
@@ -43,7 +48,7 @@ async function recordDdl() {
   return statements;
 }
 
-it('discovers nine ordered migrations with Custom Request Preferences last', () => {
+it('discovers ten ordered migrations with Notifications last', () => {
   const filenames = readdirSync(new URL('./migrations/', import.meta.url))
     .filter((file) => file.endsWith('.ts'))
     .sort();
@@ -59,6 +64,7 @@ it('discovers nine ordered migrations with Custom Request Preferences last', () 
     '1795824003000-CreateCommerceSchema.ts',
     '1795824004000-CreateUserFavoriteProducts.ts',
     '1795824005000-AddCustomRequestPreferences.ts',
+    '1795824006000-CreateNotifications.ts',
   ]);
 });
 
@@ -98,7 +104,7 @@ it('creates referenced tables before dependants and rolls each group back in rev
     ).toEqual([...tables].reverse());
     expect(down).not.toMatch(/CASCADE|\busers\b/i);
   }
-  expect(available.size).toBe(13);
+  expect(available.size).toBe(14);
 });
 
 it('creates the Favorites junction with cascading foreign keys and rolls back only that table', async () => {

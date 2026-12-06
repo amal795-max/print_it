@@ -557,6 +557,10 @@ describe('HTTP API v1 Auth', () => {
       '/orders/{id}/payment-attempts': ['get', 'post'],
       '/admin/orders': ['get'],
       '/admin/orders/{id}': ['get', 'patch'],
+      '/notifications': ['get'],
+      '/notifications/unread-count': ['get'],
+      '/notifications/{id}/read': ['patch'],
+      '/notifications/read-all': ['patch'],
       '/products': ['get'],
       '/products/{id}': ['get'],
     });

@@ -34,6 +34,8 @@ const expectedColumns = {
   payment_attempts:
     'id order_id status amount currency idempotency_key failure_reason created_at',
   order_item_reviews: 'id order_item_id customer_id rating comment created_at',
+  notifications:
+    'id recipient_id order_id type order_status title message read_at created_at',
 };
 
 describe('database foundation metadata', () => {
@@ -41,7 +43,7 @@ describe('database foundation metadata', () => {
     await dataSource.loadMetadata();
   });
 
-  it('registers exactly thirteen tables and preserves the existing column mappings', () => {
+  it('registers exactly fourteen tables and preserves the existing column mappings', () => {
     expect(
       dataSource.entityMetadatas.map((metadata) => metadata.tableName).sort(),
     ).toEqual(
@@ -162,6 +164,8 @@ describe('database foundation metadata', () => {
           'RESTRICT',
         ],
         ['order_item_reviews', 'customer_id', 'users', 'id', 'RESTRICT'],
+        ['notifications', 'recipient_id', 'users', 'id', 'CASCADE'],
+        ['notifications', 'order_id', 'orders', 'id', 'CASCADE'],
       ].sort(),
     );
     expect(
