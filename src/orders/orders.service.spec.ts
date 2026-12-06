@@ -6,6 +6,7 @@ import { CustomRequest } from '../custom-requests/custom-request.entity.js';
 import type { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { Quote } from '../quotes/quote.entity.js';
 import { OrderNotificationProducer } from './notifications/order-notification.producer.js';
+import { Notification } from '../notifications/notification.entity.js';
 import { OrderItem } from './order-item.entity.js';
 import { Order } from './order.entity.js';
 import { OrdersService } from './orders.service.js';
@@ -516,17 +517,24 @@ describe('OrdersService', () => {
       findOne: vi.fn().mockResolvedValue(order),
       find: vi.fn().mockResolvedValue([item]),
       save: vi.fn(async (_entity: unknown, values: object) => values),
+      insert: vi.fn(() => {
+        expect(committed).toBe(false);
+      }),
     };
     const transaction = vi.fn(async (work: (manager: unknown) => unknown) => {
       const result = await work(txManager);
       committed = true;
       return result;
     });
-    const repository = { manager: { transaction } } as unknown as Repository<Order>;
+    const repository = {
+      manager: { transaction },
+    } as unknown as Repository<Order>;
     const { service, notifications } = setup('20.00', repository);
-    const enqueue = vi.spyOn(notifications, 'enqueue').mockImplementation(async () => {
-      expect(committed).toBe(true);
-    });
+    const enqueue = vi
+      .spyOn(notifications, 'enqueue')
+      .mockImplementation(async () => {
+        expect(committed).toBe(true);
+      });
 
     await expect(
       service.advanceForAdmin(order.id, { status: 'IN_PROGRESS' }),
@@ -540,15 +548,26 @@ describe('OrdersService', () => {
       from: 'CONFIRMED',
       to: 'IN_PROGRESS',
     });
+    expect(txManager.insert).toHaveBeenCalledExactlyOnceWith(Notification, {
+      recipientId: order.customerId,
+      orderId: order.id,
+      type: 'ORDER_STATUS_CHANGED',
+      orderStatus: 'IN_PROGRESS',
+      title: 'بدأ العمل على طلبك',
+      message: 'بدأ فريقنا العمل على تجهيز طلبك.',
+    });
 
     order.status = 'CONFIRMED';
+    committed = false;
     enqueue.mockClear();
     const failedCommit = new Error('Transaction commit failed');
     transaction.mockImplementationOnce(async (work) => {
       await work(txManager);
       throw failedCommit;
     });
-    await expect(service.advanceForAdmin(order.id, { status: 'IN_PROGRESS' })).rejects.toThrow(failedCommit);
+    await expect(
+      service.advanceForAdmin(order.id, { status: 'IN_PROGRESS' }),
+    ).rejects.toThrow(failedCommit);
     expect(enqueue).not.toHaveBeenCalled();
   });
 
@@ -584,6 +603,7 @@ describe('OrdersService', () => {
       findOne: vi.fn().mockResolvedValue(order),
       find: vi.fn().mockResolvedValue([item]),
       save: vi.fn(async (_entity: unknown, values: object) => values),
+      insert: vi.fn(),
     };
     const repository = {
       manager: {
@@ -631,6 +651,7 @@ describe('OrdersService', () => {
       findOne: vi.fn().mockResolvedValue(order),
       find: vi.fn().mockResolvedValue([item]),
       save: vi.fn(),
+      insert: vi.fn(),
     };
     const repository = {
       manager: {
@@ -648,5 +669,6 @@ describe('OrdersService', () => {
       response: expect.objectContaining({ code: 'INVALID_STATE' }),
     });
     expect(txManager.save).not.toHaveBeenCalled();
+    expect(txManager.insert).not.toHaveBeenCalled();
   });
 });

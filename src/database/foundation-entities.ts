@@ -5,6 +5,7 @@ import { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { UserFavoriteProduct } from '../catalog/user-favorite-product.entity.js';
 import { CustomRequest } from '../custom-requests/custom-request.entity.js';
 import { RequestAttachment } from '../custom-requests/request-attachment.entity.js';
+import { Notification } from '../notifications/notification.entity.js';
 import { OrderItemReview } from '../orders/order-item-review.entity.js';
 import { OrderItem } from '../orders/order-item.entity.js';
 import { Order } from '../orders/order.entity.js';
@@ -24,4 +25,5 @@ export const foundationEntities = [
   OrderItem,
   PaymentAttempt,
   OrderItemReview,
+  Notification,
 ];

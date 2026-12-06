@@ -17,6 +17,8 @@ import {
 } from 'typeorm';
 import { sypAmountPattern } from '../common/syp-money.js';
 import type { CustomRequest } from '../custom-requests/custom-request.entity.js';
+import { Notification } from '../notifications/notification.entity.js';
+import { orderStatusNotificationText } from '../notifications/order-status-notification.js';
 import { ProductVariant } from '../product-variants/product-variant.entity.js';
 import type { Quote } from '../quotes/quote.entity.js';
 import type { AdminAdvanceOrderDto } from './dto/admin-advance-order.dto.js';
@@ -262,6 +264,13 @@ export class OrdersService {
         order.status = dto.status;
         order.updatedAt = new Date();
         const saved = await manager.save(Order, order);
+        await manager.insert(Notification, {
+          recipientId: saved.customerId,
+          orderId: saved.id,
+          type: 'ORDER_STATUS_CHANGED',
+          orderStatus: dto.status,
+          ...orderStatusNotificationText[dto.status],
+        });
         return {
           response: toAdminOrderResponse(saved, items),
           transition: { orderId: saved.id, from, to: dto.status },

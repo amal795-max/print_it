@@ -10,6 +10,35 @@ Favorites are implemented for verified CUSTOMER and ADMIN sessions. `GET /favori
 
 Use `PUT /favorites/products/{productId}` to save an active product and `DELETE /favorites/products/{productId}` to clear it. Send the product UUID in the path with the session cookie and CSRF header. Omit the query string and body. Both return `204` with an empty body on success. Fetch a fresh CSRF token after login. PUT returns `404` for inactive or missing products. DELETE is idempotent and can remove an inactive product. [Implemented Swagger](swagger.json)
 
+## Persistent in-app notifications
+
+All paths below use the existing `/api/v1` prefix. Send the same verified session cookie used for orders. For both PATCH requests, send the session-bound `X-CSRF-Token` obtained after login and use an empty body. All four successful responses return `200` with `Cache-Control: private, no-store`.
+
+| Operation | Response |
+| --- | --- |
+| `GET /notifications?page=1&limit=20` | `{ "data": [notification], "pagination": { "page": 1, "limit": 20, "total": 1 } }` |
+| `GET /notifications/unread-count` | `{ "count": 1 }` |
+| `PATCH /notifications/{id}/read` | The updated notification object. Repeated calls preserve its original `readAt`. |
+| `PATCH /notifications/read-all` | `{ "updatedCount": 1 }`. Repeating when the inbox has no unread rows returns `{ "updatedCount": 0 }`. |
+
+```json
+{
+  "id": "94b7f068-4405-46f9-af65-6c5c9b0d6b7f",
+  "orderId": "ec9ecd25-7045-46ef-ac02-77d767c128dc",
+  "type": "ORDER_STATUS_CHANGED",
+  "title": "طلبك جاهز للتسليم",
+  "message": "أصبح طلبك جاهزاً للتسليم.",
+  "readAt": null,
+  "createdAt": "2026-12-06T12:30:00.000Z"
+}
+```
+
+After marking the example notification read, `readAt` becomes an ISO timestamp such as `"2026-12-06T12:31:00.000Z"`. Page defaults to 1 and accepts 1 through 1,000,000. Limit defaults to 20 and accepts 1 through 100. Supply one integer per parameter. The list sorts by `createdAt DESC, id DESC` and `total` counts all notifications for that inbox. Out-of-range result pages within the validated bounds return an empty `data` array. Poll the unread count every 30–60 seconds.
+
+The verified session identifies the recipient for each query and update. Sending another user's notification ID returns the same `404 NOT_FOUND` as an absent ID, including for Admin sessions. Anonymous reads return `401`. For writes, the global CSRF guard may return `403 CSRF_TOKEN_INVALID` before authentication. Validation errors use the existing `{ "error": { "code", "message", "details" } }` envelope.
+
+Successful Admin advances of catalog or custom orders create Arabic notifications for `IN_PROGRESS`, `READY_FOR_DELIVERY`, `SHIPPED`, and `DELIVERED` under the existing transition rules. Existing orders start producing notifications on their next valid Admin advance. The backend is implemented and tested independently of the frontend UI. [Runtime Swagger](swagger.json) · [Local Swagger demo](../../README.md#in-app-notifications-swagger-demo)
+
 ## What changed in v1.3?
 
 - Money fields use PostgreSQL `NUMERIC(12,2)` and **JSON decimal strings** (e.g. `"150.00"`, denominated in `SYP`), replacing integer `*Minor` amounts. Backend computes/validates all prices; never trust price amounts sent by the browser.

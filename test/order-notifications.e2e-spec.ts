@@ -7,6 +7,7 @@ import { createServer, type Socket } from 'node:net';
 import { DataSource } from 'typeorm';
 import { describe, expect, it } from 'vitest';
 import { UserRole } from '../src/authentication/roles/user-role.enum.js';
+import { Notification } from '../src/notifications/notification.entity.js';
 import { OrderNotificationProducer } from '../src/orders/notifications/order-notification.producer.js';
 import {
   orderNotificationJobId,
@@ -130,6 +131,9 @@ describe.skipIf(!redisPortText)(
         });
         await advance(transition.to).expect(409);
         await app.get(OrderNotificationProducer).enqueue(transition);
+        await expect(
+          dataSource.getRepository(Notification).findBy({ orderId }),
+        ).resolves.toMatchObject([{ orderStatus: transition.to, readAt: null }]);
         const waiting = (await inspect.getWaiting()).filter((job) =>
           job.id?.startsWith(orderId),
         );
@@ -244,6 +248,9 @@ describe.skipIf(!redisPortText)(
         await expect(
           dataSource.getRepository(Order).findOneBy({ id: orderId }),
         ).resolves.toMatchObject({ status: 'IN_PROGRESS' });
+        await expect(
+          dataSource.getRepository(Notification).findBy({ orderId }),
+        ).resolves.toMatchObject([{ orderStatus: 'IN_PROGRESS', readAt: null }]);
         await expect.poll(() => sockets.size).toBe(0);
       } finally {
         for (const socket of sockets) socket.destroy();

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, In } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { UserRole } from '../src/authentication/roles/user-role.enum.js';
+import { Notification } from '../src/notifications/notification.entity.js';
 import type { CreateCatalogOrderDto } from '../src/orders/dto/create-catalog-order.dto.js';
 import { OrderItem } from '../src/orders/order-item.entity.js';
 import { Order } from '../src/orders/order.entity.js';
@@ -19,6 +20,7 @@ import {
 } from './support/postgres-harness.js';
 
 const ordersPath = '/api/v1/orders';
+const notificationsPath = '/api/v1/notifications';
 
 describe('Catalog Orders with migrated PostgreSQL', () => {
   let harness: ReturnType<typeof createPostgresHarness>;
@@ -501,7 +503,8 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
   );
 
   it('serializes competing Admin transitions and rejects an invalid follow-up', async () => {
-    const customer = await auth.signIn(await auth.seedUser());
+    const owner = await auth.seedUser();
+    const customer = await auth.signIn(owner);
     const first = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
     const second = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
     const { hinge } = await seedCatalog();
@@ -539,6 +542,196 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
     await expect(
       dataSource.getRepository(Order).findOneByOrFail({ id: orderId }),
     ).resolves.toMatchObject({ status: 'READY_FOR_DELIVERY' });
+    const notifications = dataSource.getRepository(Notification);
+    const [notification, ...duplicates] = await notifications.findBy({
+      orderId,
+    });
+    expect(duplicates).toEqual([]);
+    expect(notification).toMatchObject({
+      recipientId: owner.id,
+      orderStatus: 'READY_FOR_DELIVERY',
+      type: 'ORDER_STATUS_CHANGED',
+      readAt: null,
+    });
+    await expect(
+      notifications.insert({
+        recipientId: owner.id,
+        orderId,
+        orderStatus: 'READY_FOR_DELIVERY',
+        type: 'ORDER_STATUS_CHANGED',
+        title: notification.title,
+        message: notification.message,
+      }),
+    ).rejects.toMatchObject({
+      driverError: {
+        code: '23505',
+        constraint: 'notifications_order_status_uq',
+      },
+    });
+  });
+
+  it('rolls back the order when notification insertion fails and permits a retry', async () => {
+    const customer = await auth.signIn(await auth.seedUser());
+    const admin = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
+    const { hinge } = await seedCatalog();
+    const { body } = await placeOrder(customer, checkout(hinge.id)).expect(201);
+    const orderId: string = body.id;
+    await payForOrder(customer, orderId).expect(201);
+    const advance = () =>
+      admin.agent
+        .patch(`/api/v1/admin/orders/${orderId}`)
+        .set('X-CSRF-Token', admin.token)
+        .send({ status: 'IN_PROGRESS' });
+
+    await dataSource.query(`
+      ALTER TABLE notifications ADD CONSTRAINT e2e_reject_in_progress
+      CHECK (order_status <> 'IN_PROGRESS')
+    `);
+    await advance().expect(500);
+    await expect(
+      dataSource.getRepository(Order).findOneByOrFail({ id: orderId }),
+    ).resolves.toMatchObject({ status: 'CONFIRMED' });
+    await expect(
+      dataSource.getRepository(Notification).countBy({ orderId }),
+    ).resolves.toBe(0);
+    await customer.agent
+      .get(`${notificationsPath}/unread-count`)
+      .expect(200, { count: 0 });
+
+    await dataSource.query(
+      'ALTER TABLE notifications DROP CONSTRAINT e2e_reject_in_progress',
+    );
+    await advance().expect(200);
+    await expect(
+      dataSource.getRepository(Notification).countBy({ orderId }),
+    ).resolves.toBe(1);
+  });
+
+  it('paginates durable notifications and scopes concurrent reads without Redis', async () => {
+    const owner = await auth.seedUser();
+    const customer = await auth.signIn(owner);
+    const other = await auth.signIn(await auth.seedUser());
+    const admin = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
+    const { hinge } = await seedCatalog();
+    const makeOrder = async (actor: typeof customer) => {
+      const { body } = await placeOrder(actor, checkout(hinge.id, 1)).expect(
+        201,
+      );
+      const id: string = body.id;
+      await payForOrder(actor, id).expect(201);
+      return id;
+    };
+    const orderId = await makeOrder(customer);
+    const otherOrderId = await makeOrder(other);
+    const advance = (id: string, status: string) =>
+      admin.agent
+        .patch(`/api/v1/admin/orders/${id}`)
+        .set('X-CSRF-Token', admin.token)
+        .send({ status })
+        .expect(200);
+    await advance(orderId, 'READY_FOR_DELIVERY');
+    await advance(orderId, 'SHIPPED');
+    await advance(orderId, 'DELIVERED');
+    await advance(otherOrderId, 'IN_PROGRESS');
+
+    const notifications = dataSource.getRepository(Notification);
+    const older = new Date('2026-12-06T12:30:00.000Z');
+    const newer = new Date('2026-12-06T12:31:00.000Z');
+    await notifications.update({ orderId }, { createdAt: older });
+    await notifications.update(
+      { orderId, orderStatus: 'READY_FOR_DELIVERY' },
+      { createdAt: newer },
+    );
+    const stored = await notifications.find({
+      where: { orderId },
+      order: { createdAt: 'DESC', id: 'DESC' },
+    });
+    expect(stored).toHaveLength(3);
+    const [first, ...tied] = stored;
+    expect(tied.map(({ id }) => id)).toEqual(
+      tied
+        .map(({ id }) => id)
+        .sort()
+        .reverse(),
+    );
+
+    // Sign back in to prove the inbox belongs to the account, beyond the original session.
+    const reader = await auth.signIn(owner);
+    await reader.agent.get(`${notificationsPath}?limit=1`).expect(200, {
+      data: [
+        {
+          id: first.id,
+          orderId,
+          type: 'ORDER_STATUS_CHANGED',
+          title: 'طلبك جاهز للتسليم',
+          message: 'أصبح طلبك جاهزاً للتسليم.',
+          readAt: null,
+          createdAt: newer.toISOString(),
+        },
+      ],
+      pagination: { page: 1, limit: 1, total: 3 },
+    });
+    for (const [index, expected] of tied.entries()) {
+      const { body } = await reader.agent
+        .get(`${notificationsPath}?page=${index + 2}&limit=1`)
+        .expect(200);
+      expect(body.data.map(({ id }: { id: string }) => id)).toEqual([
+        expected.id,
+      ]);
+      expect(body.pagination).toEqual({ page: index + 2, limit: 1, total: 3 });
+    }
+    await reader.agent.get(`${notificationsPath}?page=4&limit=1`).expect(200, {
+      data: [],
+      pagination: { page: 4, limit: 1, total: 3 },
+    });
+    const count = (actor: typeof customer, expected: number) =>
+      actor.agent
+        .get(`${notificationsPath}/unread-count`)
+        .expect(200, { count: expected });
+    const read = (actor: typeof customer, token = actor.token) =>
+      actor.agent
+        .patch(`${notificationsPath}/${first.id}/read`)
+        .set('X-CSRF-Token', token);
+    await count(reader, 3);
+    await count(other, 1);
+    await count(admin, 0);
+    const foreign = await read(other).expect(404);
+    expect(foreign.body.error.code).toBe('NOT_FOUND');
+    await read(admin).expect(404);
+    const stale = await read(reader, reader.anonymousToken).expect(403);
+    expect(stale.body.error.code).toBe('CSRF_TOKEN_INVALID');
+    await count(reader, 3);
+
+    const [a, b] = await raceWhileLocked(
+      dataSource,
+      (locker) =>
+        locker.manager.findOneOrFail(Notification, {
+          where: { id: first.id },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      [read(reader), read(customer)],
+    );
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(a.body).toEqual(b.body);
+    expect(a.body.readAt).toEqual(expect.any(String));
+    expect(new Date(a.body.readAt).toISOString()).toBe(a.body.readAt);
+    await read(reader).expect(200, a.body);
+    await count(reader, 2);
+    const markAll = () =>
+      reader.agent
+        .patch(`${notificationsPath}/read-all`)
+        .set('X-CSRF-Token', reader.token);
+    await markAll().expect(200, { updatedCount: 2 });
+    await markAll().expect(200, { updatedCount: 0 });
+    await count(reader, 0);
+    await count(other, 1);
+    await read(reader).expect(200, a.body);
+    const otherInbox = await other.agent.get(notificationsPath).expect(200);
+    expect(otherInbox.body.data).toMatchObject([
+      { orderId: otherOrderId, readAt: null },
+    ]);
+    const anonymous = auth.client();
+    await anonymous.get(notificationsPath).expect(401);
   });
 
   it('preserves a failed attempt and deducts stock only on a subsequent successful payment', async () => {

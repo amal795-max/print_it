@@ -127,6 +127,12 @@ export async function configureHttp(
     '/admin/orders',
     '/admin/orders/{id}',
   ]);
+  const notificationPaths = new Set([
+    '/notifications',
+    '/notifications/unread-count',
+    '/notifications/{id}/read',
+    '/notifications/read-all',
+  ]);
   document.paths = Object.fromEntries(
     Object.entries(document.paths).filter(
       ([path]) =>
@@ -138,7 +144,8 @@ export async function configureHttp(
         path === '/media/{key}' ||
         path === '/admin/users' ||
         adminCatalogPaths.has(path) ||
-        customManufacturingPaths.has(path),
+        customManufacturingPaths.has(path) ||
+        notificationPaths.has(path),
     ),
   );
   SwaggerModule.setup('docs', app, document, { useGlobalPrefix: true });

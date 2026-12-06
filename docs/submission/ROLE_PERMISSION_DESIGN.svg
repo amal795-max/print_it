@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1190" viewBox="0 0 1480 1190" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1220" viewBox="0 0 1480 1220" role="img" aria-labelledby="title desc">
   <title id="title">Print It roles and permission design</title>
-  <desc id="desc">The request guard pipeline and exact public, customer, administrator, ownership, CSRF, and demo-mode permissions implemented by the backend.</desc>
+  <desc id="desc">Request guards, customer and administrator permissions, and recipient-only notification access. Administrator fulfillment creates notifications for the order owner.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 z" fill="#334155"/></marker>
     <filter id="shadow"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-opacity="0.13"/></filter>
@@ -8,7 +8,7 @@
       .bg{fill:#f8fafc}.panel{fill:#fff;stroke:#cbd5e1;stroke-width:2}.stage{fill:#f1f5f9;stroke:#475569;stroke-width:2}.public{fill:#ecfeff;stroke:#0891b2;stroke-width:2}.customer{fill:#eff6ff;stroke:#2563eb;stroke-width:2}.admin{fill:#f5f3ff;stroke:#7c3aed;stroke-width:2}.owner{fill:#ecfdf5;stroke:#059669;stroke-width:2}.demo{fill:#fffbeb;stroke:#d97706;stroke-width:2;stroke-dasharray:7 5}.deny{fill:#fff1f2;stroke:#e11d48;stroke-width:2}.title{font:700 28px Inter,Arial,sans-serif;fill:#0f172a}.h{font:700 17px Inter,Arial,sans-serif;fill:#0f172a}.t{font:14px Inter,Arial,sans-serif;fill:#334155}.small{font:12px Inter,Arial,sans-serif;fill:#475569}.route{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;fill:#1e293b}.line{fill:none;stroke:#334155;stroke-width:2;marker-end:url(#arrow)}
     </style>
   </defs>
-  <rect class="bg" width="1480" height="1190"/>
+  <rect class="bg" width="1480" height="1220"/>
   <text class="title" x="45" y="48">Print It — implemented role and permission design</text>
   <text class="t" x="45" y="74">Controller guards and service ownership checks · API paths under /api/v1 except /media/{key}</text>
 
@@ -27,7 +27,7 @@
   <rect class="deny" x="1290" y="155" width="125" height="105" rx="10"/>
   <text class="h" x="1310" y="185">Failure</text><text class="small" x="1310" y="210">401 / 403</text><text class="small" x="1310" y="230">404 / 409</text>
   <path class="line" d="M248 208 H286"/><path class="line" d="M501 208 H539"/><path class="line" d="M754 208 H792"/><path class="line" d="M1007 208 H1045"/><path class="line" d="M1260 208 H1290"/>
-  <text class="small" x="59" y="293">Safe methods skip CSRF. CSRF_DISABLED=true or 1 bypasses unsafe-method checks only in development or test.</text>
+  <text class="small" x="59" y="293">Safe methods skip CSRF. RolesGuard runs where attached. CSRF_DISABLED=true or 1 applies only in development or test.</text>
 
   <rect class="public" x="35" y="350" width="440" height="350" rx="14" filter="url(#shadow)"/>
   <text class="h" x="58" y="382">Public / no authenticated session required</text>
@@ -71,7 +71,7 @@
   <rect class="demo" x="533" y="945" width="395" height="40" rx="8"/>
   <text class="small" x="550" y="969">Payment POST requires explicit dev/test mock mode.</text>
 
-  <rect class="admin" x="995" y="350" width="450" height="770" rx="14" filter="url(#shadow)"/>
+  <rect class="admin" x="995" y="350" width="450" height="803" rx="14" filter="url(#shadow)"/>
   <text class="h" x="1018" y="382">Verified ADMIN session</text>
   <text class="route" x="1018" y="414">GET  /auth/me</text>
   <text class="route" x="1018" y="439">POST /auth/logout *</text>
@@ -103,8 +103,9 @@
   <text class="small" x="1018" y="1052">Unpublish before removing the final image or active variant.</text>
   <text class="route" x="1018" y="1080">GET /admin/orders · GET /admin/orders/{id}</text>
   <text class="route" x="1018" y="1104">PATCH /admin/orders/{id} * · advance fulfillment</text>
+  <text class="small" x="1038" y="1128">The transaction creates a notification for the order owner.</text>
 
-  <rect class="owner" x="35" y="722" width="440" height="282" rx="14" filter="url(#shadow)"/>
+  <rect class="owner" x="35" y="722" width="440" height="431" rx="14" filter="url(#shadow)"/>
   <text class="h" x="58" y="754">Ownership and shared access</text>
   <text class="small" x="58" y="782">• Requests, quotes, orders and attempts use owner checks.</text>
   <text class="small" x="58" y="807">• Admin may read private photos by request and attachment ID.</text>
@@ -114,11 +115,19 @@
   <text class="route" x="72" y="907">GET /favorites</text>
   <text class="route" x="72" y="932">PUT / DELETE /favorites/products/{productId} *</text>
   <text class="small" x="72" y="957">Favorites writes use an empty request body.</text>
+  <line x1="58" y1="973" x2="451" y2="973" stroke="#a7f3d0"/>
+  <text class="h" x="58" y="997">Notifications · verified recipient only</text>
+  <text class="route" x="72" y="1021">GET /notifications · GET /notifications/unread-count</text>
+  <text class="route" x="72" y="1045">PATCH /notifications/{id}/read *</text>
+  <text class="route" x="72" y="1069">PATCH /notifications/read-all *</text>
+  <text class="small" x="72" y="1093">Both roles access only their own inbox. Writes are bodyless.</text>
+  <text class="small" x="72" y="1117">Missing IDs and other recipients’ IDs return 404.</text>
 
-  <rect class="panel" x="35" y="1029" width="925" height="91" rx="14"/>
-  <text class="h" x="58" y="1059">Legend</text>
-  <text class="small" x="58" y="1083">* = unsafe route requiring a session-bound CSRF token unless the development/test override is enabled.</text>
-  <text class="small" x="58" y="1103">Authenticated routes require a verified session. Ownership and workflow checks apply where specified.</text>
+  <rect class="panel" x="510" y="1031" width="450" height="122" rx="14"/>
+  <text class="h" x="533" y="1060">Legend</text>
+  <text class="small" x="533" y="1084">* = unsafe route requiring a session-bound CSRF token.</text>
+  <text class="small" x="533" y="1105">Authenticated routes require a verified session.</text>
+  <text class="small" x="533" y="1126">Ownership and workflow checks apply where specified.</text>
 
-  <text class="small" x="45" y="1158">Source: controllers, AuthGuard, RolesGuard, CsrfGuard, and service checks reviewed 2026-12-05.</text>
+  <text class="small" x="45" y="1190">Source · controllers, AuthGuard, RolesGuard, CsrfGuard, and service checks reviewed 2026-12-06.</text>
 </svg>
