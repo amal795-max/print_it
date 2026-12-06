@@ -47,6 +47,33 @@ describe('OTP mail delivery', () => {
     },
   );
 
+  it.each(['smtp', 'apps_script'])(
+    'delivers the dedicated reset email via %s',
+    async (provider) => {
+      const { delivery, fetch, sendMail } = setup({
+        ...hosted,
+        MAIL_PROVIDER: provider,
+      });
+      const reset = {
+        ...message,
+        subject: 'Your Print It password reset code',
+      };
+      fetch.mockResolvedValueOnce(Response.json({ ok: true }));
+      await delivery.send(reset);
+
+      if (provider === 'smtp') {
+        expect(sendMail).toHaveBeenCalledExactlyOnceWith(reset);
+        expect(fetch).not.toHaveBeenCalled();
+      } else {
+        expect(fetch).toHaveBeenCalledOnce();
+        expect(
+          fetch.mock.calls[0][1]?.body === JSON.stringify({ ...reset, secret }),
+        ).toBe(true);
+        expect(sendMail).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it.each([302, 303])(
     'retrieves the Apps Script result after a %i',
     async (status) => {

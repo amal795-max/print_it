@@ -57,6 +57,12 @@ The implemented Auth routes use server-side sessions. The default `sid` cookie i
 
 For same-site requests across origins, send `credentials: 'include'` and configure CORS for the frontend origin. A truly cross-site frontend deployment requires a separate decision on cookie settings, CORS, and HTTPS.
 
+### Account management and recovery
+
+`PATCH /auth/me` returns the existing bare User. `POST /auth/change-password` requires the current password and a verified session. `POST /auth/forgot-password` accepts an email with anonymous CSRF and returns a generic `202`. `POST /auth/reset-password` accepts the reset code and new password and leaves authentication to the login flow. Both password writes revoke all sessions for that account.
+
+Registration and profile changes accept 7–20 character phone strings with ASCII digits and an optional leading plus. Send only the fields edited so older stored phone values can remain in use during unrelated edits. [Frontend account handoff](FRONTEND_ACCOUNT_RECOVERY.md)
+
 ## Implementation / review boundaries
 
 - The v1.4 logical diagrams and historical v1.3 files are linked in the [architecture index](../architecture/README.md).

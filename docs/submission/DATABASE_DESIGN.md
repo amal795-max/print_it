@@ -1,17 +1,17 @@
 # Database design and ERD verification
 
-The exported ERD represents the implemented PostgreSQL schema after all ten TypeORM migrations. The seeder and media repair use the existing Admin HTTP API and require no schema changes. [Database ERD](DATABASE_ERD.svg)
+The exported ERD represents the implemented PostgreSQL schema after eleven TypeORM migrations. The seeder and media repair use the existing Admin HTTP API and require no schema changes. [Database ERD](DATABASE_ERD.svg)
 
 ## Verification basis
 
 - `src/users/user.entity.ts`
-- the 13 entities registered by `src/database/foundation-entities.ts`
+- the 15 entities registered by `src/database/foundation-entities.ts`
 - `src/data-source.ts`, which registers `User` plus the foundation entities
-- migrations `1732700000000` through `1795824006000`
+- migrations `1732700000000` through `1795824007000`
 - entity/migration metadata tests in `src/database/foundation-entities.spec.ts` and `src/database/foundation-migrations.spec.ts`
 - the v1.4 Mermaid/Draw.io sources and schema rules in `docs/architecture/`
 
-The registry, data source, and migrations agree on 14 application tables covering users, categories, products, product variants, product images, user favorites, custom requests, request attachments, quotes, orders, order items, payment attempts, order-item reviews, and notifications.
+The registry, data source, and migrations agree on 16 application tables covering users, categories, products, product variants, product images, user favorites, custom requests, request attachments, quotes, orders, order items, payment attempts, order-item reviews, notifications, password reset challenges, and account rate limits.
 
 ## Important implemented rules
 
@@ -31,11 +31,17 @@ The current forward-only fulfillment model reaches each destination status at mo
 
 Migration `1795824006000` is additive and leaves earlier orders and transitions without backfill. Reverting that migration drops the notifications table, its indexes, and inbox data. Apply it before starting this version, and revert the application before dropping the table if rolling back a deployment. [Migration and local demo](../../README.md#in-app-notifications-swagger-demo)
 
+## Account security
+
+`users.credential_version` starts at 1 for existing and new accounts. PostgreSQL queries validate the version on protected requests, including draft media access. A password update increments the version and clears its reset code digest in the same transaction. Issuance metadata preserves the current resend cooldown. A deliberate rollback of the migration removes the version and recovery state while retaining existing user records and password hashes.
+
+`password_reset_challenges` uses the user ID as its key and cascades on user deletion. It stores a 32-byte keyed digest, challenge ID, issued and expiry times, bounded attempt count, and delivery state. `account_rate_limits` uses keyed bucket identifiers and expiry timestamps to enforce shared IP and account limits, including unknown emails. Registration OTP remains in its existing user columns. [Migration](../../src/database/migrations/1795824007000-AddAccountRecovery.ts)
+
 ## Consistency findings
 
 - The favorites migration now exists (`1795824004000`), although older architecture prose described it as future work. The submission ERD treats it as implemented.
 - The v1.4 Mermaid source originally omitted the implemented `otp_hash` and `otp_expires_at` columns. It was corrected before this export; OTP data is in PostgreSQL, while Redis stores sessions.
-- The v1.4 Mermaid, Draw.io, and review DDL capture the design before persistent notifications. The submission SVG incorporates the notification migration. Migrations and entities are authoritative for the implemented schema.
+- The v1.4 Mermaid and Draw.io files record the design before persistent notifications. The review DDL includes the account additions, and the submission SVG reflects both migrations. Migrations and entities are authoritative for the implemented schema.
 - Favorites, catalog checkout, customer cancellation, and administrator fulfillment use the existing schema. The order-item review table exists while review endpoints remain pending.
 - On Render Free, Neon retains Catalog rows and image metadata independently of the local image files. Media repair uses the same product UUID and inserts a new image row and storage key before removing stale seed-owned metadata. [Media repair](../../demo/README.md)
 

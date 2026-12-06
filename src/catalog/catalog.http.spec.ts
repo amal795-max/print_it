@@ -21,6 +21,8 @@ import {
 } from 'vitest';
 import { AuthenticationController } from '../authentication/authentication.controller.js';
 import { AuthenticationService } from '../authentication/authentication.service.js';
+import { SessionIdentityService } from '../authentication/session-identity.service.js';
+import { UsersService } from '../users/users.service.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../config/session.config.js';
 import { configureHttp } from '../http.config.js';
@@ -75,11 +77,13 @@ describe('Catalog HTTP API', () => {
   };
   const customer = {
     ...admin,
+    id: randomUUID(),
     email: 'customer@example.test',
     role: UserRole.CUSTOMER,
   };
   const unverified = {
     ...admin,
+    id: randomUUID(),
     email: 'pending@example.test',
     isVerified: false,
   };
@@ -101,6 +105,7 @@ describe('Catalog HTTP API', () => {
     slug: 'knobs',
     isActive: false,
   };
+  let adminCredentialVersion = 1;
   let categories: Omit<Category, 'products'>[];
   const catalogProducts = [true, false].map((isActive) => ({
     id: randomUUID(),
@@ -140,10 +145,29 @@ describe('Catalog HTTP API', () => {
         ProductMediaController,
       ],
       providers: [
+        SessionIdentityService,
+        {
+          provide: UsersService,
+          useValue: {
+            findById: (id: string) => {
+              const account = [admin, customer, unverified].find(
+                (candidate) => candidate.id === id,
+              );
+              return account
+                ? {
+                    ...account,
+                    credentialVersion:
+                      id === admin.id ? adminCredentialVersion : 1,
+                  }
+                : null;
+            },
+          },
+        },
         {
           provide: AuthenticationService,
           useValue: {
             login: ({ email }: { email: string }, req: Request) => {
+              req.session.credentialVersion = 1;
               req.session.user = [admin, customer, unverified].find(
                 (user) => user.email === email,
               );
@@ -469,6 +493,12 @@ describe('Catalog HTTP API', () => {
       .expect('Cache-Control', 'private, no-store')
       .expect('X-Content-Type-Options', 'nosniff');
     expect(draft.body).toEqual(png);
+    adminCredentialVersion++;
+    try {
+      await agent.get(image.url).expect(404, hidden.body);
+    } finally {
+      adminCredentialVersion--;
+    }
 
     product.isActive = true;
     const published = await publicClient

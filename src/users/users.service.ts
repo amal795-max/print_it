@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
@@ -18,7 +19,7 @@ type CreateUserInput = {
   password: string;
 };
 
-function emailMatches(email: string) {
+export function emailMatches(email: string) {
   return Raw((column) => `lower(btrim(${column})) = lower(btrim(:email))`, {
     email,
   });
@@ -71,6 +72,40 @@ export class UsersService {
         ) {
           throw new ConflictException('Email or phone is already in use');
         }
+      }
+      throw error;
+    }
+  }
+
+  async updateProfile(
+    id: string,
+    credentialVersion: number,
+    { fullName, phone }: Partial<Pick<User, 'fullName' | 'phone'>>,
+  ): Promise<User> {
+    try {
+      return await this.userRepository.manager.transaction(async (manager) => {
+        const users = manager.getRepository(User);
+        const result = await users.update(
+          { id, credentialVersion, isVerified: true },
+          { fullName, phone, updatedAt: () => 'clock_timestamp()' },
+        );
+        if (result.affected !== 1) {
+          throw new UnauthorizedException('Authentication required');
+        }
+        return users.findOneByOrFail({ id });
+      });
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        'code' in error.driverError &&
+        error.driverError.code === '23505' &&
+        'constraint' in error.driverError &&
+        error.driverError.constraint === 'UQ_users_phone'
+      ) {
+        throw new ConflictException({
+          code: 'PHONE_ALREADY_IN_USE',
+          message: 'Phone is already in use',
+        });
       }
       throw error;
     }

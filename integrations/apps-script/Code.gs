@@ -29,7 +29,8 @@ function doPost(e) {
     if (
       Object.keys(request).length !== 5 ||
       !isRecipient_(request.to) ||
-      request.subject !== 'Your verification code' ||
+      (request.subject !== 'Your verification code' &&
+        request.subject !== 'Your Print It password reset code') ||
       typeof request.text !== 'string' ||
       !request.text.trim() ||
       request.text.length > 512 ||

@@ -13,7 +13,7 @@ interface AuthenticatedRequest extends Request {
 export const CurrentUser = createParamDecorator(
   (data: keyof SessionUser | undefined, ctx: ExecutionContext) => {
     const request = ctx.switchToHttp().getRequest<AuthenticatedRequest>();
-    const user = request.user ?? request.session?.user;
+    const user = request.user;
 
     if (!user) {
       return undefined;

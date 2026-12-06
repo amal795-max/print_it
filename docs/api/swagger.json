@@ -79,7 +79,106 @@
         "description": "Paste the token from GET /auth/csrf-token into Authorize and keep the matching browser session cookie. Fetch and authorize a fresh token after login."
       }
     },
+    "headers": {
+      "AccountNoStore": {
+        "description": "Disallows storage of this response.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "no-store"
+          ]
+        }
+      }
+    },
     "responses": {
+      "AccountValidationError": {
+        "description": "VALIDATION_ERROR for invalid request input.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/AccountNoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Validation failed",
+                "details": {}
+              }
+            }
+          }
+        }
+      },
+      "AccountUnauthorized": {
+        "description": "UNAUTHORIZED for a missing, expired, or revoked authenticated session.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/AccountNoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UNAUTHORIZED",
+                "message": "Authentication required",
+                "details": {}
+              }
+            }
+          }
+        }
+      },
+      "AccountCsrfRejected": {
+        "description": "CSRF_TOKEN_INVALID for a missing or invalid session-bound CSRF token.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/AccountNoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "CSRF_TOKEN_INVALID",
+                "message": "Missing or invalid CSRF token",
+                "details": {}
+              }
+            }
+          }
+        }
+      },
+      "AccountRateLimited": {
+        "description": "RATE_LIMIT_EXCEEDED. Respect Retry-After when supplied.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/AccountNoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "RATE_LIMIT_EXCEEDED",
+                "message": "Too Many Requests",
+                "details": {}
+              }
+            }
+          }
+        }
+      },
       "InvalidAuthInput": {
         "description": "Invalid request body",
         "content": {
@@ -149,6 +248,18 @@
       }
     },
     "schemas": {
+      "AccountMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "ErrorResponse": {
         "type": "object",
         "required": [
@@ -2408,6 +2519,8 @@
                     "type": "string",
                     "minLength": 7,
                     "maxLength": 20,
+                    "pattern": "^\\+?[0-9]+$",
+                    "description": "ASCII digits with an optional leading +. The complete value must be 7–20 characters.",
                     "example": "+963912345678"
                   },
                   "password": {
@@ -2784,6 +2897,11 @@
         "responses": {
           "200": {
             "description": "User data",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AccountNoStore"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2824,6 +2942,362 @@
           },
           "429": {
             "$ref": "#/components/responses/AuthRateLimited"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Update the current account profile",
+        "operationId": "updateMe",
+        "description": "Update the verified session owner’s name or phone. Supply at least one field. The current CSRF token remains valid.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "fullName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 150,
+                    "pattern": "\\S",
+                    "description": "Must contain a non-whitespace character."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "minLength": 7,
+                    "maxLength": 20,
+                    "pattern": "^\\+?[0-9]+$",
+                    "description": "ASCII digits with an optional leading +. The complete value must be 7–20 characters.",
+                    "example": "+963912345679"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The bare public User object returned by GET /auth/me.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AccountNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/AccountValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccountUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccountCsrfRejected"
+          },
+          "409": {
+            "description": "PHONE_ALREADY_IN_USE when the phone is already taken.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AccountNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "PHONE_ALREADY_IN_USE",
+                    "message": "Phone is already in use",
+                    "details": {}
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AccountRateLimited"
+          }
+        }
+      }
+    },
+    "/auth/change-password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Change the current account password",
+        "operationId": "changePassword",
+        "description": "Requires a verified session. Changes the password, revokes the account’s sessions, and clears the current cookie. Sign in again.",
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "writeOnly": true,
+                    "description": "Valid UTF-8, at most 72 bytes."
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "writeOnly": true,
+                    "description": "Valid UTF-8, at most 72 bytes, with uppercase, lowercase, a number, and a special character."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed. All existing account sessions are revoked.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AccountNoStore"
+              },
+              "Set-Cookie": {
+                "description": "Clears the session cookie when the current session belongs to the account.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMessage"
+                },
+                "example": {
+                  "message": "Password changed successfully"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CURRENT_PASSWORD_INCORRECT, PASSWORD_UNCHANGED, or VALIDATION_ERROR.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AccountNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/AccountUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccountCsrfRejected"
+          },
+          "429": {
+            "$ref": "#/components/responses/AccountRateLimited"
+          }
+        }
+      }
+    },
+    "/auth/forgot-password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Request or resend a password reset code",
+        "operationId": "forgotPassword",
+        "description": "Bootstrap CSRF with an anonymous session. Eligible verified accounts may receive a six-digit reset code, valid for 10 minutes with a 60-second resend cooldown. Acceptance is independent of eligibility and delivery.",
+        "security": [
+          {
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Generic acknowledgement for all account states.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AccountNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMessage"
+                },
+                "example": {
+                  "message": "If the account is eligible, a password reset code will be sent."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/AccountValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccountCsrfRejected"
+          },
+          "429": {
+            "$ref": "#/components/responses/AccountRateLimited"
+          }
+        }
+      }
+    },
+    "/auth/reset-password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Reset an account password by email code",
+        "operationId": "resetPassword",
+        "description": "Bootstrap CSRF with an anonymous session. A code is single-use and permits at most five incorrect attempts per challenge. Success revokes all sessions for the account. Sign in separately.",
+        "security": [
+          {
+            "CsrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email",
+                  "otp",
+                  "newPassword"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255
+                  },
+                  "otp": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$",
+                    "writeOnly": true
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "writeOnly": true,
+                    "description": "Valid UTF-8, at most 72 bytes, with uppercase, lowercase, a number, and a special character."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Password reset. Sign in in a separate request.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AccountNoStore"
+              },
+              "Set-Cookie": {
+                "description": "Clears the session cookie when the current session belongs to the account.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMessage"
+                },
+                "example": {
+                  "message": "Password reset successfully"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_OR_EXPIRED_OTP or VALIDATION_ERROR.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AccountNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/AccountCsrfRejected"
+          },
+          "429": {
+            "$ref": "#/components/responses/AccountRateLimited"
           }
         }
       }

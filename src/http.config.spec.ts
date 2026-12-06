@@ -17,12 +17,15 @@ import {
   vi,
 } from 'vitest';
 import { parse } from 'yaml';
+import { AccountController } from './authentication/account.controller.js';
+import { AccountPasswordsService } from './authentication/account-passwords.service.js';
 import { AdminController } from './authentication/admin.controller.js';
 import { AuthenticationController } from './authentication/authentication.controller.js';
 import { AuthenticationService } from './authentication/authentication.service.js';
 import { OtpMailDeliveryService } from './authentication/otp/otp-mail-delivery.service.js';
 import { OtpService } from './authentication/otp/otp.service.js';
 import { UserRole } from './authentication/roles/user-role.enum.js';
+import { SessionIdentityService } from './authentication/session-identity.service.js';
 import { createSessionMiddleware } from './config/session.config.js';
 import { configureHttp } from './http.config.js';
 import { UsersService } from './users/users.service.js';
@@ -53,8 +56,11 @@ const users = {
   consumeOtp: vi.fn(),
   findByEmailWithPassword: vi.fn(),
   validatePassword: vi.fn(),
+  findById: vi.fn(),
   findByIdOrFail: vi.fn(),
+  updateProfile: vi.fn(),
 };
+const accountPasswords = { change: vi.fn(), forgot: vi.fn(), reset: vi.fn() };
 const sendMail = vi.fn();
 const genericAck = {
   message: 'If the account is eligible, a verification code will be sent.',
@@ -92,9 +98,15 @@ describe('HTTP API v1 Auth', () => {
       ...publicUser,
       isVerified: true,
       passwordHash: 'hidden',
+      credentialVersion: 1,
     });
     users.validatePassword.mockResolvedValue(true);
     users.findByIdOrFail.mockResolvedValue({ ...publicUser, isVerified: true });
+    users.findById.mockResolvedValue({
+      ...publicUser,
+      isVerified: true,
+      credentialVersion: 1,
+    });
     users.findByEmail.mockResolvedValue(null);
     users.findByEmailWithOtp.mockResolvedValue({
       ...publicUser,
@@ -113,9 +125,15 @@ describe('HTTP API v1 Auth', () => {
       imports: [
         ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }]),
       ],
-      controllers: [AuthenticationController, AdminController],
+      controllers: [
+        AuthenticationController,
+        AccountController,
+        AdminController,
+      ],
       providers: [
         AuthenticationService,
+        SessionIdentityService,
+        { provide: AccountPasswordsService, useValue: accountPasswords },
         OtpService,
         OtpMailDeliveryService,
         {
@@ -497,6 +515,175 @@ describe('HTTP API v1 Auth', () => {
     expect(users.findByEmail).toHaveBeenCalledTimes(3);
   });
 
+  async function signInForAccount() {
+    const agent = request.agent(app.getHttpServer());
+    const initial = await bootstrap(agent);
+    await agent
+      .post('/api/v1/auth/login')
+      .set('X-CSRF-Token', initial.body.csrfToken)
+      .send({ email: registration.email, password: registration.password })
+      .expect(200);
+    const authenticated = await bootstrap(agent);
+    return { agent, token: authenticated.body.csrfToken as string };
+  }
+
+  it('enforces CSRF and membership before profile updates, including cache headers on errors', async () => {
+    const me = '/api/v1/auth/me';
+    const agent = request.agent(app.getHttpServer());
+    const initial = await bootstrap(agent);
+    await agent
+      .patch(me)
+      .send({ fullName: 'Updated Name' })
+      .expect('Cache-Control', 'no-store')
+      .expect(403);
+    await agent
+      .patch(me)
+      .set('X-CSRF-Token', initial.body.csrfToken)
+      .send({ fullName: 'Updated Name' })
+      .expect('Cache-Control', 'no-store')
+      .expect(401);
+    expect(users.updateProfile).not.toHaveBeenCalled();
+  });
+
+  it('validates profile fields and returns the same bare shape as GET me', async () => {
+    const me = '/api/v1/auth/me';
+    const { agent, token } = await signInForAccount();
+    const invalidUpdates = [
+      {},
+      [],
+      { fullName: null },
+      { phone: null },
+      { fullName: '  ' },
+      { phone: '123-4567' },
+      { phone: 'phonehere' },
+      { fullName: 'A' },
+      { phone: '123456' },
+      { phone: '1'.repeat(21) },
+      ...[
+        'email',
+        'role',
+        'id',
+        'isVerified',
+        'password',
+        'extra',
+        'constructor',
+        '__proto__',
+      ].map((key) => ({ fullName: 'Updated Name', [key]: 'forbidden' })),
+    ];
+    for (const body of invalidUpdates) {
+      const { body: result } = await agent
+        .patch(me)
+        .set('X-CSRF-Token', token)
+        .send(body)
+        .expect('Cache-Control', 'no-store')
+        .expect(400);
+      expect(result.error.code).toBe('VALIDATION_ERROR');
+    }
+    const { body: malformed } = await agent
+      .patch(me)
+      .set('X-CSRF-Token', token)
+      .type('json')
+      .send('{')
+      .expect('Cache-Control', 'no-store')
+      .expect(400);
+    expect(malformed.error.code).toBe('VALIDATION_ERROR');
+    expect(users.updateProfile).not.toHaveBeenCalled();
+
+    const updated = {
+      ...publicUser,
+      isVerified: true,
+      fullName: 'Updated Name',
+    };
+    users.updateProfile.mockResolvedValue({ ...updated, credentialVersion: 1 });
+    users.findByIdOrFail.mockResolvedValue(updated);
+    const { body: profile } = await agent
+      .patch(me)
+      .set('X-CSRF-Token', token)
+      .send({ fullName: updated.fullName })
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    expect(users.updateProfile).toHaveBeenCalledWith(publicUser.id, 1, {
+      fullName: updated.fullName,
+    });
+    const { body: retrieved } = await agent
+      .get(me)
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    expect(profile).toEqual(updated);
+    expect(retrieved).toEqual(profile);
+    expect((await bootstrap(agent)).body.csrfToken).toBe(token);
+  });
+
+  it('blocks a revoked memory session and validates password DTOs before service calls', async () => {
+    const { agent, token } = await signInForAccount();
+    const change = '/api/v1/auth/change-password';
+    const reset = '/api/v1/auth/reset-password';
+    const forgot = '/api/v1/auth/forgot-password';
+    const invalidPassword = 'Aa1!' + 'é'.repeat(35);
+    for (const [path, payload] of [
+      [
+        change,
+        {
+          currentPassword: registration.password,
+          newPassword: invalidPassword,
+        },
+      ],
+      [
+        reset,
+        { email: registration.email, otp: '123456', newPassword: 'weak' },
+      ],
+      [
+        reset,
+        {
+          email: registration.email,
+          otp: '123456',
+          newPassword: 'FixtureStrong2!',
+          confirmPassword: 'FixtureStrong2!',
+        },
+      ],
+    ] as const) {
+      const { body } = await agent
+        .post(path)
+        .set('X-CSRF-Token', token)
+        .send(payload)
+        .expect('Cache-Control', 'no-store')
+        .expect(400);
+      expect(body.error.code).toBe('VALIDATION_ERROR');
+    }
+    await agent
+      .post(forgot)
+      .send({ email: registration.email })
+      .expect('Cache-Control', 'no-store')
+      .expect(403);
+    await agent
+      .post(reset)
+      .send({})
+      .expect('Cache-Control', 'no-store')
+      .expect(403);
+    expect(accountPasswords.change).not.toHaveBeenCalled();
+    expect(accountPasswords.reset).not.toHaveBeenCalled();
+    expect(accountPasswords.forgot).not.toHaveBeenCalled();
+
+    users.findById.mockResolvedValue({
+      ...publicUser,
+      isVerified: true,
+      credentialVersion: 2,
+    });
+    await agent
+      .get('/api/v1/auth/me')
+      .expect('Cache-Control', 'no-store')
+      .expect(401);
+    await agent
+      .post(change)
+      .set('X-CSRF-Token', token)
+      .send({
+        currentPassword: registration.password,
+        newPassword: 'FixtureStrong2!',
+      })
+      .expect('Cache-Control', 'no-store')
+      .expect(401);
+  });
+
   it('serves Swagger with usable Auth examples and all implemented operations', async () => {
     const agent = request.agent(app.getHttpServer());
     await agent.get('/api/docs').expect(200);
@@ -529,7 +716,10 @@ describe('HTTP API v1 Auth', () => {
       '/auth/resend-otp': ['post'],
       '/auth/login': ['post'],
       '/auth/logout': ['post'],
-      '/auth/me': ['get'],
+      '/auth/me': ['get', 'patch'],
+      '/auth/change-password': ['post'],
+      '/auth/forgot-password': ['post'],
+      '/auth/reset-password': ['post'],
       '/admin/users': ['get'],
       '/admin/categories': ['get', 'post'],
       '/admin/categories/{id}': ['patch'],

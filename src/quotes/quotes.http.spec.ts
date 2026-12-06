@@ -18,6 +18,7 @@ import { QuotesModule } from './quotes.module.js';
 
 const requestId = randomUUID();
 const owner = {
+  credentialVersion: 1,
   id: randomUUID(),
   email: 'owner@example.com',
   role: UserRole.CUSTOMER,
@@ -180,6 +181,12 @@ describe('Quotes HTTP API', () => {
           [owner, other, admin, unverified].find(
             (user) => user.email === email,
           ) ?? null,
+        findById: async (id: string) => {
+          const user = [owner, other, admin, unverified].find(
+            (account) => account.id === id,
+          );
+          return user ? { ...user } : null;
+        },
         validatePassword: async () => true,
       })
       .overrideProvider(OtpService)

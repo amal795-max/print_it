@@ -13,6 +13,7 @@ type SessionStore = session.Store | undefined;
  */
 export async function createSessionMiddleware(
   config: ConfigService,
+  registerCleanup?: (close: () => void) => void,
 ): Promise<RequestHandler> {
   const storeMode = (
     config.get<string>('SESSION_STORE') ?? 'redis'
@@ -38,6 +39,9 @@ export async function createSessionMiddleware(
 
     redisClient.on('error', (error: Error) => {
       console.error('[redis] session store error:', error.message);
+    });
+    registerCleanup?.(() => {
+      if (redisClient.isOpen) redisClient.destroy();
     });
 
     await redisClient.connect();

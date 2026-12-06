@@ -48,7 +48,7 @@ async function recordDdl() {
   return statements;
 }
 
-it('discovers ten ordered migrations with Notifications last', () => {
+it('discovers eleven ordered migrations with Account Recovery last', () => {
   const filenames = readdirSync(new URL('./migrations/', import.meta.url))
     .filter((file) => file.endsWith('.ts'))
     .sort();
@@ -65,6 +65,7 @@ it('discovers ten ordered migrations with Notifications last', () => {
     '1795824004000-CreateUserFavoriteProducts.ts',
     '1795824005000-AddCustomRequestPreferences.ts',
     '1795824006000-CreateNotifications.ts',
+    '1795824007000-AddAccountRecovery.ts',
   ]);
 });
 

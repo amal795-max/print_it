@@ -1,6 +1,6 @@
 # Print It database design
 
-The v1.4 design files capture the 13-table schema before persistent notifications. The current PostgreSQL schema has 14 application tables following migration `1795824006000`. See the submission export for the current notification table and its relationships. [Implemented ERD](../submission/DATABASE_ERD.svg)
+The current PostgreSQL schema has 16 application tables after `1795824007000`. It adds password reset challenges, account rate limits, and a credential version on users. The submission export shows the implemented relationships. [Implemented ERD](../submission/DATABASE_ERD.svg)
 
-- Current design [Mermaid ERD v1.4](Print_It_ERD_v1_4.mmd), [editable Draw.io ERD v1.4](Print_It_ERD_v1_4_Editable.drawio), [schema rules](ERD_RULES_AR.md), and [review DDL](schema_review.sql).
+- v1.4 design before notifications and password recovery [Mermaid ERD v1.4](Print_It_ERD_v1_4.mmd), [editable Draw.io ERD v1.4](Print_It_ERD_v1_4_Editable.drawio), [schema rules](ERD_RULES_AR.md), and [review DDL with the account additions](schema_review.sql).
 - Historical baseline [Mermaid ERD v1.3](Print_It_ERD_v1_3.mmd) and [editable Draw.io ERD v1.3](Print_It_ERD_v1_3_Editable.drawio).

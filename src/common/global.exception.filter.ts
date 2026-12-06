@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { STATUS_CODES } from 'node:http';
+import { accountResponsePath } from '../authentication/account-response.js';
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -18,6 +19,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
+    const accountResponse = accountResponsePath.test(request.path);
+    if (accountResponse) response.setHeader('Cache-Control', 'no-store');
 
     const status =
       exception instanceof HttpException
@@ -38,6 +41,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         (exception.cause instanceof SyntaxError ||
           exception.cause instanceof URIError)
       ) {
+        if (
+          accountResponse &&
+          request.method !== 'GET' &&
+          request.method !== 'HEAD'
+        ) {
+          code = 'VALIDATION_ERROR';
+        }
         message = 'Malformed request';
       } else if (typeof exceptionResponse === 'string') {
         message = exceptionResponse;
@@ -62,7 +72,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     }
 
-    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR && !accountResponse) {
       this.logger.error(
         `[${request.method}] ${request.path} - ${status} - ${code}`,
         exception instanceof Error ? exception.stack : String(exception),

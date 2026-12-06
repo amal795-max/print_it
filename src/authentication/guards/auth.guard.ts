@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { SessionUser } from '../../common/interfaces/session.interface.js';
+import { SessionIdentityService } from '../session-identity.service.js';
 
 interface AuthenticatedRequest extends Request {
   user?: SessionUser;
@@ -14,9 +15,11 @@ interface AuthenticatedRequest extends Request {
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
+  constructor(private readonly identities: SessionIdentityService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const sessionUser = request.session?.user;
+    const sessionUser = await this.identities.resolve(request);
 
     if (!sessionUser?.id) {
       throw new UnauthorizedException('Authentication required');

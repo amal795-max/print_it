@@ -15,19 +15,19 @@ export class LoggingInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<Request>();
-    const { method, url } = request;
+    const { method, path } = request;
     const startedAt = Date.now();
 
     return next.handle().pipe(
       tap({
         next: () => {
-          this.logger.log(`${method} ${url} — ${Date.now() - startedAt}ms`);
+          this.logger.log(`${method} ${path} — ${Date.now() - startedAt}ms`);
         },
         error: (error: unknown) => {
           const status =
             error instanceof HttpException ? error.getStatus() : 500;
           this.logger.warn(
-            `${method} ${url} — ${Date.now() - startedAt}ms → ${status}`,
+            `${method} ${path} — ${Date.now() - startedAt}ms → ${status}`,
           );
         },
       }),

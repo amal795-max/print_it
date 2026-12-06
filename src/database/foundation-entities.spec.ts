@@ -43,12 +43,14 @@ describe('database foundation metadata', () => {
     await dataSource.loadMetadata();
   });
 
-  it('registers exactly fourteen tables and preserves the existing column mappings', () => {
+  it('registers sixteen tables and preserves the existing column mappings', () => {
     expect(
       dataSource.entityMetadatas.map((metadata) => metadata.tableName).sort(),
     ).toEqual(
       [
         'users',
+        'account_rate_limits',
+        'password_reset_challenges',
         'user_favorite_products',
         ...Object.keys(expectedColumns),
       ].sort(),
@@ -166,6 +168,7 @@ describe('database foundation metadata', () => {
         ['order_item_reviews', 'customer_id', 'users', 'id', 'RESTRICT'],
         ['notifications', 'recipient_id', 'users', 'id', 'CASCADE'],
         ['notifications', 'order_id', 'orders', 'id', 'CASCADE'],
+        ['password_reset_challenges', 'user_id', 'users', 'id', 'CASCADE'],
       ].sort(),
     );
     expect(

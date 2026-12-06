@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1420" viewBox="0 0 1600 1420" role="img" aria-labelledby="title desc">
   <title id="title">Print It implemented PostgreSQL entity relationship diagram</title>
-  <desc id="desc">Fourteen implemented application tables, their key columns, constraints, and foreign-key relationships after ten migrations. Notifications reference both the recipient and the order.</desc>
+  <desc id="desc">Sixteen application tables and their key relationships after eleven migrations. Notifications reference the recipient and the order. Each user can have one reset challenge.</desc>
   <defs>
     <marker id="one" markerWidth="10" markerHeight="12" refX="2" refY="6" orient="auto"><path d="M2 1 V11" stroke="#475569" stroke-width="2"/></marker>
     <marker id="many" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path d="M10 7 L1 1 M10 7 L1 7 M10 7 L1 13" stroke="#475569" stroke-width="1.7" fill="none"/></marker>
@@ -11,7 +11,7 @@
   </defs>
   <rect class="bg" width="1600" height="1420"/>
   <text class="title" x="35" y="42">Print It — implemented PostgreSQL ERD</text>
-  <text class="sub" x="35" y="68">14 application tables · entities + ten migrations · PK/FK/UK and high-value checks · reviewed 2026-12-06</text>
+  <text class="sub" x="35" y="68">16 application tables · entities + eleven migrations · primary, foreign, and unique keys</text>
 
   <!-- Relationships are drawn behind table cards. -->
   <path class="rel" d="M200 390 V500"/><text class="label" x="208" y="455">customer</text>
@@ -34,9 +34,11 @@
   <path class="relCascade" d="M30 350 H16 V1160 H30"/><text class="label" x="29" y="992">recipient · CASCADE</text>
   <path class="relCascade" d="M790 1005 H765 V1195 H370"/><text class="label" x="490" y="1184">related order · CASCADE</text>
 
+  <path class="rel11" d="M370 370 H397 V1200 H410"/><text class="label" x="411" y="1147">0..1 reset challenge · CASCADE</text>
+
   <!-- USERS -->
   <g filter="url(#shadow)"><rect class="table" x="30" y="100" width="340" height="290" rx="8"/><rect class="head" x="30" y="100" width="340" height="38" rx="8"/><rect class="head" x="30" y="128" width="340" height="10"/><text class="th" x="48" y="125">users</text></g>
-  <text class="col" x="48" y="160">PK id                    UUID</text><text class="col" x="48" y="181">   full_name             varchar(150)</text><text class="col" x="48" y="202">UK email                 varchar(255)¹</text><text class="col" x="48" y="223">UK phone                 varchar(30)</text><text class="col" x="48" y="244">   password_hash         text · hidden</text><text class="col" x="48" y="265">   role                   CUSTOMER|ADMIN</text><text class="col" x="48" y="286">   is_verified            boolean</text><text class="col" x="48" y="307">   otp_hash               varchar? · hidden</text><text class="col" x="48" y="328">   otp_expires_at         timestamptz?</text><text class="col" x="48" y="349">   created_at, updated_at timestamptz</text><text class="note" x="48" y="375">¹ unique index on lower(btrim(email))</text>
+  <text class="col" x="48" y="160">PK id                    UUID</text><text class="col" x="48" y="181">   full_name             varchar(150)</text><text class="col" x="48" y="202">UK email                 varchar(255)¹</text><text class="col" x="48" y="223">UK phone                 varchar(30)</text><text class="col" x="48" y="244">   password_hash         text · hidden</text><text class="col" x="48" y="265">   role                   CUSTOMER|ADMIN</text><text class="col" x="48" y="286">   is_verified            boolean</text><text class="col" x="48" y="307">   otp_hash               varchar? · hidden</text><text class="col" x="48" y="328">   otp_expires_at         timestamptz?</text><text class="col" x="48" y="349">   created_at, updated_at timestamptz</text><text class="col" x="48" y="367">   credential_version    integer &gt; 0</text><text class="note" x="48" y="384">¹ unique index on lower(btrim(email))</text>
 
   <!-- CATEGORIES -->
   <g filter="url(#shadow)"><rect class="table" x="410" y="100" width="320" height="210" rx="8"/><rect class="head2" x="410" y="100" width="320" height="38" rx="8"/><rect class="head2" x="410" y="128" width="320" height="10"/><text class="th" x="428" y="125">categories</text></g>
@@ -105,6 +107,22 @@
   <text class="note" x="48" y="1261">Index (recipient_id, created_at DESC, id DESC)</text>
   <text class="note" x="48" y="1281">Partial index (recipient_id, id) for unread rows</text>
   <text class="note" x="48" y="1301">Four forward fulfillment statuses allowed</text>
+
+
+  <!-- PASSWORD RESET CHALLENGES -->
+  <g filter="url(#shadow)"><rect class="table" x="410" y="1152" width="320" height="190" rx="8"/><rect class="head" x="410" y="1152" width="320" height="38" rx="8"/><rect class="head" x="410" y="1180" width="320" height="10"/><text class="th" x="428" y="1177">password_reset_challenges</text></g>
+  <text class="col" x="428" y="1207">PK/FK user_id      UUID · CASCADE</text>
+  <text class="col" x="428" y="1227">      challenge_id UUID</text>
+  <text class="col" x="428" y="1247">      code_digest  bytea? (32 bytes)</text>
+  <text class="col" x="428" y="1267">      issued_at, expires_at  timestamptz</text>
+  <text class="col" x="428" y="1287">      attempts     smallint (0–5)</text>
+  <text class="col" x="428" y="1307">      delivered    boolean</text>
+
+  <!-- ACCOUNT RATE LIMITS -->
+  <g filter="url(#shadow)"><rect class="table" x="790" y="553" width="320" height="128" rx="8"/><rect class="head" x="790" y="553" width="320" height="38" rx="8"/><rect class="head" x="790" y="581" width="320" height="10"/><text class="th" x="808" y="578">account_rate_limits</text></g>
+  <text class="col" x="808" y="613">PK bucket_key     bytea</text>
+  <text class="col" x="808" y="634">   request_count  integer &gt; 0</text>
+  <text class="col" x="808" y="655">   expires_at     timestamptz · indexed</text>
 
   <rect class="legend" x="30" y="1355" width="1520" height="45" rx="8"/>
   <text class="note" x="50" y="1382">Notation: PK primary key · FK foreign key · UK unique · ? nullable · blue identity · green catalog · purple manufacturing/commerce · gray 1-to-many · purple 1-to-0..1 · green CASCADE.</text>

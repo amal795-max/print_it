@@ -39,17 +39,22 @@ function setup(storedSecret: string | null = secret) {
 }
 
 describe('Apps Script OTP web app', () => {
-  it('sends one email with the owner sender and confirms delivery', () => {
-    const { post, sendEmail } = setup();
-    expect(post(JSON.stringify(message))).toEqual({ ok: true });
-    expect(sendEmail).toHaveBeenCalledExactlyOnceWith({
-      to: message.to,
-      subject: message.subject,
-      body: message.text,
-      htmlBody: message.html,
-      name: 'Print It',
-    });
-  });
+  it.each(['Your verification code', 'Your Print It password reset code'])(
+    'allows the exact OTP subject %s and confirms delivery',
+    (subject) => {
+      const { post, sendEmail } = setup();
+      expect(post(JSON.stringify({ ...message, subject }))).toEqual({
+        ok: true,
+      });
+      expect(sendEmail).toHaveBeenCalledExactlyOnceWith({
+        to: message.to,
+        subject,
+        body: message.text,
+        htmlBody: message.html,
+        name: 'Print It',
+      });
+    },
+  );
 
   it.each([
     { secret: 'cd'.repeat(32) },
@@ -58,6 +63,13 @@ describe('Apps Script OTP web app', () => {
     { to: 'demo@example.test\r\nBcc: other@example.test' },
     { to: 'demo@example.test\n' },
     { subject: 'Verification\nBcc: other@example.test' },
+    { subject: 'Arbitrary subject' },
+    { subject: 'Your Print It password reset code ' },
+    { subject: 'Your Print It password reset code', secret: 'cd'.repeat(32) },
+    {
+      subject: 'Your Print It password reset code',
+      to: 'one@example.test,two@example.test',
+    },
     { html: '' },
     { text: 'x'.repeat(513) },
     { html: 'é'.repeat(8192) },

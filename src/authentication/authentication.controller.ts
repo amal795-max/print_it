@@ -27,6 +27,7 @@ import { RegisterDto } from './dto/register.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { AuthGuard } from './guards/auth.guard.js';
+import { clearSessionCookie } from './session-cookie.js';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -94,15 +95,9 @@ export class AuthenticationController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    const { path, domain, secure, httpOnly, sameSite } = request.session.cookie;
+    const cookie = request.session.cookie;
     await this.authenticationService.logout(request);
-    response.clearCookie(process.env.SESSION_NAME ?? 'sid', {
-      path,
-      domain,
-      secure: secure === true,
-      httpOnly,
-      sameSite,
-    });
+    clearSessionCookie(response, cookie);
   }
 
   @Get('me')

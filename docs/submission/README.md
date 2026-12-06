@@ -8,7 +8,7 @@ The backend, Customer frontend, and Admin Dashboard have separate repositories a
 
 1. **Repository organization:** this index and the root [README](../../README.md) map source, contracts, architecture, tests, and operations without duplicating application code.
 2. **System design:** [SYSTEM_ARCHITECTURE.svg](SYSTEM_ARCHITECTURE.svg) shows the hosted demo topology, local alternatives, and separate frontend repositories.
-3. **Swagger:** The runtime export contains 56 implemented operations across 40 paths. The compatibility review covers existing frontend differences and the notification handoff gives the four new response shapes. [Swagger JSON](../api/swagger.json) · [API compatibility](API_COMPATIBILITY.md) · [Notification handoff](../api/API_HANDOFF.md#persistent-in-app-notifications)
+3. **Swagger:** This feature branch’s runtime export contains 60 implemented operations across 43 paths. The compatibility review covers existing frontend differences and the notification handoff gives the four new response shapes. [Swagger JSON](../api/swagger.json) · [API compatibility](API_COMPATIBILITY.md) · [Notification handoff](../api/API_HANDOFF.md#persistent-in-app-notifications)
 4. **Project overview:** [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md).
 5. **Database design:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md) records the consistency review; [DATABASE_ERD.svg](DATABASE_ERD.svg) is the readable export.
 6. **Testing:** [TESTING.md](TESTING.md) records local unit and HTTP results, PostgreSQL E2E including persistent notifications, Redis worker verification, and source coverage.
@@ -23,7 +23,11 @@ The backend, Customer frontend, and Admin Dashboard have separate repositories a
 - Implemented behavior: controllers, services, guards, entities, and migrations under `src/`, with tests under `src/` and `test/`.
 - Implemented API documentation: root `swagger.yaml`, filtered at runtime by `src/http.config.ts`, and exported as `docs/api/swagger.json`.
 - Agreed target API, including planned endpoints: `docs/api/openapi.yaml`.
-- Database implementation uses TypeORM entities and ten ordered migrations. Architecture review files provide design context.
+- Database implementation uses TypeORM entities and eleven ordered migrations. Architecture review files provide design context.
+
+## Account lifecycle branch addendum
+
+The feature branch adds profile updates, authenticated password changes, and email password recovery, with PostgreSQL-backed session revocation. Its verification uses disposable PostgreSQL and Redis and a controlled mail double. The historical submission and hosted evidence date to the baselines recorded above. [Account frontend handoff](../api/FRONTEND_ACCOUNT_RECOVERY.md) · [Testing](TESTING.md)
 
 ## Submission boundaries
 

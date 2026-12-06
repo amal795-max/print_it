@@ -17,6 +17,7 @@ import { OrdersController } from './orders.controller.js';
 import { OrdersService } from './orders.service.js';
 
 const owner = {
+  credentialVersion: 1,
   id: randomUUID(),
   fullName: 'Order Owner',
   email: 'order.owner@example.test',
@@ -119,6 +120,12 @@ describe('Orders and mock payments HTTP API', () => {
         findByEmailWithPassword: async (email: string) =>
           [owner, admin, unverified].find((user) => user.email === email) ??
           null,
+        findById: async (id: string) => {
+          const user = [owner, admin, unverified].find(
+            (account) => account.id === id,
+          );
+          return user ? { ...user } : null;
+        },
         validatePassword: async () => true,
       })
       .overrideProvider(OtpService)

@@ -26,4 +26,8 @@ export const foundationEntities = [
   PaymentAttempt,
   OrderItemReview,
   Notification,
+  PasswordResetChallenge,
+  AccountRateLimit,
 ];
+import { AccountRateLimit } from '../authentication/account-rate-limit.entity.js';
+import { PasswordResetChallenge } from '../authentication/password-reset-challenge.entity.js';
