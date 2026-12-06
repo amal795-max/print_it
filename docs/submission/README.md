@@ -14,7 +14,7 @@ The backend, Customer frontend, and Admin Dashboard have separate repositories a
 6. **Testing:** [TESTING.md](TESTING.md) records local unit and HTTP results, Favorites, Orders, and Custom Manufacturing PostgreSQL E2E, Redis worker verification, and source coverage.
 7. **CI/CD:** [CI_CD.md](CI_CD.md) and [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). GitHub Actions verifies the backend. Render hosts the demo.
 8. **Project code:** backend modules live under [`src/`](../../src). The [demo runbook](../../demo/README.md) covers the operator CLI in [`demo/`](../../demo).
-9. **Performance optimization:** [PERFORMANCE_OPTIMIZATION.md](PERFORMANCE_OPTIMIZATION.md) documents implemented choices, the measured local p50/p95 smoke results, and measurement limits.
+9. **Performance optimization:** [PERFORMANCE_OPTIMIZATION.md](PERFORMANCE_OPTIMIZATION.md) documents implemented choices, the measured local p50/p95 smoke results, measurement limits, and optional local observability (distinct from hosted monitoring).
 10. **Role and permission design:** [ROLE_PERMISSION_DESIGN.svg](ROLE_PERMISSION_DESIGN.svg).
 11. **AI tools:** [AI_TOOLS.md](AI_TOOLS.md).
 

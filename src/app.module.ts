@@ -17,6 +17,7 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { ProductImagesModule } from './product-images/product-images.module.js';
 import { ProductVariantsModule } from './product-variants/product-variants.module.js';
 import { ProductsModule } from './products/products.module.js';
+import { MonitoringModule } from './monitoring/monitoring.module.js';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { ProductsModule } from './products/products.module.js';
     ProductsModule,
     ProductVariantsModule,
     ProductImagesModule,
+    MonitoringModule.register(),
   ],
   providers: [
     {

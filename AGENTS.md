@@ -50,4 +50,4 @@ Print It is a NestJS + TypeScript backend for a 3D-printing / replacement-parts 
 
 ## Observability
 
-`@nestjs/observe` is listed in `package.json`. The application currently has no `ObserveModule` registration in `src/app.module.ts` or Observe initialization in `src/main.ts`, so this repository does not establish an active Observe integration. Use available logs, tests, and reproducible requests, and flag any production behavior that remains unverified.
+`@nestjs/observe` is listed in `package.json` but is not registered. Optional local Prometheus metrics live in `src/monitoring/` behind `METRICS_ENABLED` (off by default) with a loopback Prometheus/Grafana Compose stack under `monitoring/`. Do not enable metrics on public Render. See `docs/monitoring/README.md`. Use available logs, tests, and reproducible requests, and flag any production behavior that remains unverified.

@@ -80,7 +80,11 @@ export async function configureHttp(
   }
 
   app.setGlobalPrefix('api', {
-    exclude: [{ path: 'media/:key', method: RequestMethod.GET }],
+    exclude: [
+      { path: 'media/:key', method: RequestMethod.GET },
+      // Ops-only Prometheus scrape target (gated by METRICS_ENABLED).
+      { path: 'metrics', method: RequestMethod.GET },
+    ],
   });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new GlobalExceptionFilter());
