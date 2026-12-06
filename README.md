@@ -50,7 +50,7 @@ The canonical target contract is [docs/api/openapi.yaml](docs/api/openapi.yaml).
 
 ## Local setup
 
-Use Node.js 22 (the CI version), npm, and a PostgreSQL database. Install dependencies with `npm ci`. For Redis-backed sessions, start local Redis with `docker compose up -d redis` or configure an existing instance. The Compose file provides Redis only. For isolated local development, use `SESSION_STORE=memory`.
+Node.js 22 is the supported runtime and the CI version. Install dependencies with `npm ci` and use a PostgreSQL database. For Redis-backed sessions, start local Redis with `docker compose up -d redis` or configure an existing instance. The root Compose file provides Redis only. For isolated local development, use `SESSION_STORE=memory`.
 
 Create a private, gitignored `.env` using the example below. Fill in the PostgreSQL password, session secret, and SMTP settings for your environment.
 
@@ -88,6 +88,8 @@ The example uses the backend's fallback port `3003`. The server accepts one CORS
 Unsafe requests require the session cookie and `X-CSRF-Token` from `GET /api/v1/auth/csrf-token`. Login regenerates the session, so fetch a new token after login. The `CSRF_DISABLED=true` or `1` override applies only in `development` or `test`.
 
 For OTP delivery on Render Free, see the [Apps Script setup and SMTP rollback guide](integrations/apps-script/README.md).
+
+The development seeder requires `NODE_ENV=development`, `PRINT_IT_DEV_SEED=1`, a numeric loopback `DB_HOST`, and a disposable migrated database named `print_it_dev`. Set `DEV_SEED_CUSTOMER_*` and `DEV_SEED_ADMIN_*` privately with the suffixes `FULL_NAME`, `EMAIL`, `PHONE`, and `PASSWORD`. Build with `npm run build` and run the compiled seeder with `node dist/database/seed-dev.cli.js`.
 
 ## In-app notifications Swagger demo
 
@@ -209,6 +211,6 @@ npm run audit:dependencies
 - Mock payments make no banking or payment-provider call. Their write route requires `MOCK_PAYMENTS_ENABLED=true` and `NODE_ENV=development` or `test`.
 - Custom Request attachments use private local storage. Catalog images use separate local storage and are retrieved at `/media/{key}` outside the API prefix. Published images are public, and draft images require a verified administrator session.
 - The Render Free demo uses Neon PostgreSQL, Redis-backed sessions and Google Apps Script OTP delivery. Local SMTP is supported. [Deployment and verification](docs/submission/CI_CD.md)
-- `@nestjs/observe` is a dependency but is not registered or initialized; this repository does not establish active Observe instrumentation.
+- Optional local Prometheus and Grafana monitoring is off by default. It is available with `METRICS_ENABLED=true` in development or test. [Local monitoring](docs/monitoring/README.md)
 - Render Free can discard local uploads on a restart, redeploy, or spin-down. The operator CLI seeds Arabic products and variants and can recover seed-managed Catalog images. Preview a local repair with `npm run seed:catalog -- --base-url http://localhost:3003 --repair-media`. Apply with `--apply` and add `--confirm-remote` with the exact origin for a hosted backend. [Catalog seeding and recovery runbook](demo/README.md)
 - The in-app inbox records new Admin fulfillment transitions. Earlier transitions have no backfill. The separate BullMQ email worker is an optional local demonstration. WebSockets, production payment gateways, persistent media storage, and load testing are outside the implemented submission scope.

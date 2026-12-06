@@ -49,6 +49,10 @@ When enabled, the Admin fulfillment route makes a best-effort email enqueue atte
 
 A separate worker processes order-status notifications asynchronously and defaults to dry-run delivery. BullMQ allows up to three processing attempts for retryable failures, with exponential backoff of one second before the first retry and two seconds before the second. The local integration test used real Redis and a separate worker process, observing a delayed retry followed by dry-run completion. The listing benchmark did not measure queue latency or throughput. The queue is disabled by default, available only in local development and test, and disabled in production and on Render. [Local Redis verification](TESTING.md#optional-local-order-notification-demo)
 
+## Local observability
+
+Optional Prometheus metrics and the local Grafana dashboard show request rate, 5xx ratio, latency quantiles, process CPU and memory, and event-loop lag. Metric labels use registered route templates and a fixed value for unmatched requests. The earlier Catalog benchmark measured listing latency separately. Dashboard values will depend on demo traffic and the scrape interval. [Monitoring setup and verification](../monitoring/README.md)
+
 ## Known limitations
 
 - Custom Request uploads are buffered by Multer before validation.
@@ -56,7 +60,7 @@ A separate worker processes order-status notifications asynchronously and defaul
 - Category and Catalog reads use direct database queries. Catalog pages still load related variants and metadata for each product, and substring search has no measured query plan.
 - The demo CLI runs one request at a time, spaces remote requests, and backs off on rate limits. Seeding time depends on API latency and the number of missing records.
 - Render Free can spin down and lose locally uploaded files. Cold start and external Neon, Redis, and Apps Script calls can add latency. [Render Free limits](https://render.com/docs/free)
-- No query-plan evidence or production telemetry is included. `@nestjs/observe` is installed but not active.
+- Hosted production telemetry is not deployed. `@nestjs/observe` remains unused; local Prometheus metrics are opt-in and separate from that package.
 - No health endpoint, read replica, connection-pool tuning record, or horizontal-scaling validation is present.
 
 ## Future improvements to measure first
