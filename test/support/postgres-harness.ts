@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import request, { type Test as HttpTest } from 'supertest';
 import { DataSource, type QueryRunner } from 'typeorm';
 import { expect, vi } from 'vitest';
+import { OtpMailDeliveryService } from '../../src/authentication/otp/otp-mail-delivery.service.js';
 import { UserRole } from '../../src/authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../../src/config/session.config.js';
 import {
@@ -33,14 +34,19 @@ export function createPostgresHarness({
   attachmentDirectory,
   mockPayments = false,
   orderNotificationsRedisPort,
+  sessionRedisPort,
+  otpMailDelivery,
 }: {
   attachmentDirectory?: string;
   mockPayments?: boolean;
   orderNotificationsRedisPort?: number;
+  sessionRedisPort?: number;
+  otpMailDelivery?: Pick<OtpMailDeliveryService, 'send'>;
 } = {}) {
   let maintenance: DataSource | undefined;
   let database: string | undefined;
   let app: INestApplication | undefined;
+  let closeSessions: (() => void) | undefined;
 
   return {
     async start(httpPort = 0) {
@@ -89,8 +95,15 @@ export function createPostgresHarness({
       vi.stubEnv('DB_USERNAME', postgres.username);
       vi.stubEnv('DB_PASSWORD', postgres.password);
       vi.stubEnv('DB_NAME', database);
-      vi.stubEnv('SESSION_STORE', 'memory');
+      vi.stubEnv(
+        'SESSION_STORE',
+        sessionRedisPort === undefined ? 'memory' : 'redis',
+      );
+      vi.stubEnv('REDIS_HOST', '127.0.0.1');
+      vi.stubEnv('REDIS_PORT', sessionRedisPort?.toString());
+      vi.stubEnv('REDIS_PASSWORD', undefined);
       vi.stubEnv('SESSION_SECRET', randomUUID());
+      vi.stubEnv('PASSWORD_RESET_SECRET', undefined);
       vi.stubEnv('SESSION_NAME', 'sid');
       vi.stubEnv('SESSION_MAX_AGE', '86400000');
       vi.stubEnv('CSRF_DISABLED', 'false');
@@ -122,11 +135,20 @@ export function createPostgresHarness({
           .overrideProvider(AttachmentStorage)
           .useValue(new LocalAttachmentStorage(attachmentDirectory));
       }
+      if (otpMailDelivery) {
+        builder
+          .overrideProvider(OtpMailDeliveryService)
+          .useValue(otpMailDelivery);
+      }
       const module = await builder.compile();
       app = module.createNestApplication({ logger: false });
       const config = app.get(ConfigService);
       app.use(helmet());
-      app.use(await createSessionMiddleware(config));
+      app.use(
+        await createSessionMiddleware(config, (close) => {
+          closeSessions = close;
+        }),
+      );
       await configureHttp(app, config.get<string>('FRONTEND_URL'));
       await app.listen(httpPort, postgres.host);
       return app;
@@ -137,6 +159,7 @@ export function createPostgresHarness({
         await app?.close();
       } finally {
         try {
+          closeSessions?.();
           if (database) await maintenance?.query(`DROP DATABASE "${database}"`);
         } finally {
           try {

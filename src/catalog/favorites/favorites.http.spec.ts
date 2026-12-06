@@ -16,6 +16,8 @@ import {
 } from 'vitest';
 import { AuthenticationController } from '../../authentication/authentication.controller.js';
 import { AuthenticationService } from '../../authentication/authentication.service.js';
+import { SessionIdentityService } from '../../authentication/session-identity.service.js';
+import { UsersService } from '../../users/users.service.js';
 import { UserRole } from '../../authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../../config/session.config.js';
 import { configureHttp } from '../../http.config.js';
@@ -38,7 +40,7 @@ describe('Favorites HTTP contract', () => {
     isVerified: true,
     role: UserRole.CUSTOMER,
   };
-  const unverified = { ...customer, isVerified: false };
+  const unverified = { ...customer, id: randomUUID(), isVerified: false };
   const admin = { ...customer, id: randomUUID(), role: UserRole.ADMIN };
   const favorites = {
     list: vi.fn((_user: string, page: number, limit: number) => ({
@@ -55,6 +57,18 @@ describe('Favorites HTTP contract', () => {
     const module = await Test.createTestingModule({
       controllers: [FavoritesController, AuthenticationController],
       providers: [
+        SessionIdentityService,
+        {
+          provide: UsersService,
+          useValue: {
+            findById: (id: string) => {
+              const account = [customer, unverified, admin].find(
+                (candidate) => candidate.id === id,
+              );
+              return account ? { ...account, credentialVersion: 1 } : null;
+            },
+          },
+        },
         { provide: FavoritesService, useValue: favorites },
         {
           provide: AuthenticationService,
@@ -65,6 +79,7 @@ describe('Favorites HTTP contract', () => {
                 'pending@example.test': unverified,
                 'admin@example.test': admin,
               };
+              req.session.credentialVersion = 1;
               req.session.user = sessions[email as keyof typeof sessions];
               return { user: req.session.user };
             },

@@ -49,6 +49,7 @@ it('maps the aligned schema and keeps secrets excluded by default', () => {
     ['otpExpiresAt', 'otp_expires_at', 'timestamptz', '', true, true],
     ['createdAt', 'created_at', 'timestamptz', '', false, true],
     ['updatedAt', 'updated_at', 'timestamptz', '', false, true],
+    ['credentialVersion', 'credential_version', 'integer', '', false, true],
   ]);
   const defaults = Object.fromEntries(
     metadata.columns.map(({ databaseName, default: value }) => [
@@ -63,6 +64,7 @@ it('maps the aligned schema and keeps secrets excluded by default', () => {
     is_verified: false,
     created_at: 'now()',
     updated_at: 'now()',
+    credential_version: 1,
   });
   expect(metadata.uniques.map(({ name }) => name)).toEqual(['UQ_users_phone']);
   expect(metadata.checks).toContainEqual(

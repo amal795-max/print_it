@@ -1,10 +1,7 @@
--- Print It · PostgreSQL design review · NOT a deployed migration
--- ERD v1.4 target: 12 baseline application tables plus planned Favorites (table 13).
--- Contracts: SYP NUMERIC(12,2) (JSON decimal strings), no saved cart, no status history.
--- Session/OTP ephemeral store: Redis (outside this PostgreSQL ERD).
--- Implementation exceptions for the MVP: PostgreSQL holds nullable bcrypt OTP hashes
--- and their expiry timestamps. Phone uniqueness stays in force for registration compatibility.
--- Review DDL for PostgreSQL. Add Favorites through a future TypeORM migration.
+-- Print It · PostgreSQL design review for v1.4 and the account recovery additions.
+-- The authoritative implementation is the TypeORM migration history.
+-- Persistent notifications are documented in the implemented ERD.
+-- Session stores are Redis or memory. Registration and reset OTP state is in PostgreSQL.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -12,14 +9,35 @@ CREATE TABLE users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   full_name VARCHAR(150) NOT NULL,
   email VARCHAR(255) NOT NULL,
-  phone VARCHAR(30) NOT NULL,
+  phone VARCHAR(30) NOT NULL CONSTRAINT "UQ_users_phone" UNIQUE,
   password_hash TEXT NOT NULL,
   role VARCHAR(16) NOT NULL DEFAULT 'CUSTOMER' CHECK (role IN ('CUSTOMER','ADMIN')),
   is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  otp_hash VARCHAR,
+  otp_expires_at TIMESTAMPTZ,
+  credential_version INTEGER NOT NULL DEFAULT 1 CHECK (credential_version > 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX users_email_ci_uq ON users (lower(btrim(email)));
+
+CREATE TABLE password_reset_challenges (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  challenge_id UUID NOT NULL,
+  code_digest BYTEA CHECK (octet_length(code_digest) = 32),
+  issued_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL CHECK (expires_at > issued_at),
+  attempts SMALLINT NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
+  delivered BOOLEAN NOT NULL DEFAULT FALSE,
+  CHECK (NOT delivered OR code_digest IS NOT NULL)
+);
+
+CREATE TABLE account_rate_limits (
+  bucket_key BYTEA PRIMARY KEY,
+  request_count INTEGER NOT NULL CHECK (request_count > 0),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX account_rate_limits_expiry_idx ON account_rate_limits(expires_at);
 
 CREATE TABLE categories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -222,3 +240,5 @@ CREATE TABLE order_item_reviews (
 -- 9) Shipping fee fixed at configuration when Order is created, never supplied by client.
 -- 10) Admin-only cost fields are never included in public API DTOs.
 -- 11) created_at/updated_at timestamps, status transitions, case normalization in services.
+-- 12) Password changes and resets revoke sessions by incrementing credential_version.
+-- 13) Consume the reset challenge and write the new credentials in a single transaction.

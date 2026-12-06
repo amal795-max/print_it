@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1050" viewBox="0 0 1440 1050" role="img" aria-labelledby="title desc">
   <title id="title">Print It implemented system architecture</title>
-  <desc id="desc">The NestJS API persists orders and notifications in one PostgreSQL transaction. Sessions use Redis or local memory. The optional local BullMQ worker runs after commit. Development monitoring publishes process and HTTP metrics for Prometheus to scrape and Grafana to query.</desc>
+  <desc id="desc">The NestJS API persists orders and notifications in one PostgreSQL transaction. Sessions use Redis or local memory and check credential versions in PostgreSQL. The optional local BullMQ worker runs after commit. Development monitoring publishes process and HTTP metrics for Prometheus to scrape and Grafana to query.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#334155"/></marker>
     <marker id="demoArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#b45309"/></marker>
@@ -36,13 +36,14 @@
   <rect class="muted" x="340" y="165" width="670" height="85" rx="10"/>
   <text class="h" x="360" y="195">Cross-cutting request pipeline</text>
   <text class="small" x="360" y="219">Global throttling (100/min default) → session-bound CSRF on unsafe methods → route AuthGuard</text>
-  <text class="small" x="360" y="237">AuthGuard requires a verified session; RolesGuard applies CUSTOMER / ADMIN metadata</text>
+  <text class="small" x="360" y="237">AuthGuard checks verification and credential version in PostgreSQL → RolesGuard applies role metadata</text>
 
   <rect class="box" x="340" y="280" width="205" height="125" rx="10"/>
   <text class="h" x="358" y="311">Authentication</text>
   <text class="small" x="358" y="335">Users module</text>
-  <text class="small" x="358" y="354">Register, OTP, login</text>
-  <text class="small" x="358" y="373">Session rotation, admin users</text>
+  <text class="small" x="358" y="354">Register, verify OTP, login</text>
+  <text class="small" x="358" y="373">Profile, change, and reset</text>
+  <text class="small" x="358" y="392">Session checks and admin users</text>
 
   <rect class="box" x="572" y="280" width="205" height="125" rx="10"/>
   <text class="h" x="590" y="311">Catalog</text>
@@ -92,7 +93,8 @@
   <rect class="data" x="1105" y="170" width="275" height="105" rx="10"/>
   <text class="h" x="1123" y="201">Neon PostgreSQL</text>
   <text class="small" x="1123" y="225">Users, catalog, requests, quotes,</text>
-  <text class="small" x="1123" y="245">orders, payments, Favorites, notifications</text>
+  <text class="small" x="1123" y="245">Orders, payments, Favorites, inbox</text>
+  <text class="small" x="1123" y="263">Credentials, reset codes, and rate limits</text>
 
   <rect class="data" x="1105" y="305" width="275" height="95" rx="10"/>
   <text class="h" x="1123" y="336">Redis</text>
@@ -100,7 +102,7 @@
   <text class="small" x="1123" y="380">Hosted session infrastructure</text>
 
   <rect class="external" x="1105" y="430" width="275" height="100" rx="10"/>
-  <text class="h" x="1123" y="461">OTP email</text>
+  <text class="h" x="1123" y="461">Verification and reset email</text>
   <text class="small" x="1123" y="485">Hosted · Google Apps Script over HTTPS</text>
   <text class="small" x="1123" y="505">Local · SMTP via Nodemailer</text>
 

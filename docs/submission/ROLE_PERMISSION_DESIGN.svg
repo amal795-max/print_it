@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1220" viewBox="0 0 1480 1220" role="img" aria-labelledby="title desc">
   <title id="title">Print It roles and permission design</title>
-  <desc id="desc">Request guards, customer and administrator permissions, and recipient-only notification access. Administrator fulfillment creates notifications for the order owner.</desc>
+  <desc id="desc">Request guards, customer and administrator permissions, account-wide session revocation, and recipient-only notification access. Administrator fulfillment creates notifications for the order owner.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 z" fill="#334155"/></marker>
     <filter id="shadow"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-opacity="0.13"/></filter>
@@ -19,7 +19,7 @@
   <rect class="stage" x="286" y="155" width="215" height="105" rx="10"/>
   <text class="h" x="306" y="185">2 · Global CSRF</text><text class="small" x="306" y="210">POST / PUT / PATCH / DELETE</text><text class="small" x="306" y="230">timing-safe session token</text>
   <rect class="stage" x="539" y="155" width="215" height="105" rx="10"/>
-  <text class="h" x="559" y="185">3 · AuthGuard</text><text class="small" x="559" y="210">Session user required</text><text class="small" x="559" y="230">isVerified must be true</text>
+  <text class="h" x="559" y="185">3 · AuthGuard</text><text class="small" x="559" y="210">Compare DB credential version</text><text class="small" x="559" y="230">isVerified must be true</text>
   <rect class="stage" x="792" y="155" width="215" height="105" rx="10"/>
   <text class="h" x="812" y="185">4 · RolesGuard</text><text class="small" x="812" y="210">CUSTOMER / ADMIN</text><text class="small" x="812" y="230">controller or handler metadata</text>
   <rect class="owner" x="1045" y="155" width="215" height="105" rx="10"/>
@@ -29,7 +29,7 @@
   <path class="line" d="M248 208 H286"/><path class="line" d="M501 208 H539"/><path class="line" d="M754 208 H792"/><path class="line" d="M1007 208 H1045"/><path class="line" d="M1260 208 H1290"/>
   <text class="small" x="59" y="293">Safe methods skip CSRF. RolesGuard runs where attached. CSRF_DISABLED=true or 1 applies only in development or test.</text>
 
-  <rect class="public" x="35" y="350" width="440" height="350" rx="14" filter="url(#shadow)"/>
+  <rect class="public" x="35" y="350" width="440" height="376" rx="14" filter="url(#shadow)"/>
   <text class="h" x="58" y="382">Public / no authenticated session required</text>
   <text class="route" x="58" y="414">GET  /auth/csrf-token</text>
   <text class="route" x="58" y="439">POST /auth/register *</text>
@@ -41,13 +41,14 @@
   <text class="route" x="58" y="589">GET  /media/{key} · published Product images</text>
   <text class="route" x="58" y="614">GET  /products · published catalog</text>
   <text class="route" x="58" y="639">GET  /products/{id} · published detail</text>
-  <text class="small" x="58" y="663">* Public writes still require the matching CSRF token.</text>
-  <text class="small" x="58" y="685">Registration always creates an unverified CUSTOMER.</text>
+  <text class="route" x="58" y="664">POST /auth/forgot-password * · /auth/reset-password *</text>
+  <text class="small" x="58" y="690">* Public writes still require the matching CSRF token.</text>
+  <text class="small" x="58" y="712">Registration always creates an unverified CUSTOMER.</text>
 
   <rect class="customer" x="510" y="350" width="450" height="653" rx="14" filter="url(#shadow)"/>
   <text class="h" x="533" y="382">Verified CUSTOMER session</text>
-  <text class="route" x="533" y="414">GET  /auth/me</text>
-  <text class="route" x="533" y="439">POST /auth/logout *</text>
+  <text class="route" x="533" y="414">GET /auth/me · PATCH /auth/me *</text>
+  <text class="route" x="533" y="439">POST /auth/logout * · /auth/change-password *</text>
   <line x1="533" y1="454" x2="930" y2="454" stroke="#bfdbfe"/>
   <text class="route" x="533" y="479">POST /custom-requests *</text>
   <text class="route" x="533" y="504">GET  /custom-requests</text>
@@ -73,8 +74,8 @@
 
   <rect class="admin" x="995" y="350" width="450" height="803" rx="14" filter="url(#shadow)"/>
   <text class="h" x="1018" y="382">Verified ADMIN session</text>
-  <text class="route" x="1018" y="414">GET  /auth/me</text>
-  <text class="route" x="1018" y="439">POST /auth/logout *</text>
+  <text class="route" x="1018" y="414">GET /auth/me · PATCH /auth/me *</text>
+  <text class="route" x="1018" y="439">POST /auth/logout * · /auth/change-password *</text>
   <text class="route" x="1018" y="464">GET  /admin/users</text>
   <line x1="1018" y1="480" x2="1415" y2="480" stroke="#ddd6fe"/>
   <text class="route" x="1018" y="507">GET /admin/categories · POST /admin/categories *</text>
@@ -129,5 +130,6 @@
   <text class="small" x="533" y="1105">Authenticated routes require a verified session.</text>
   <text class="small" x="533" y="1126">Ownership and workflow checks apply where specified.</text>
 
-  <text class="small" x="45" y="1190">Source · controllers, AuthGuard, RolesGuard, CsrfGuard, and service checks reviewed 2026-12-06.</text>
+  <text class="small" x="533" y="1146">Password writes revoke the account’s sessions.</text>
+  <text class="small" x="45" y="1190">Source · controllers, guards, and service-level ownership and credential checks.</text>
 </svg>

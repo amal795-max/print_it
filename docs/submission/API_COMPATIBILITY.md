@@ -1,6 +1,6 @@
 # Frontend API compatibility
 
-Reviewed against `master` at `bf17eee`. The canonical Frontend OpenAPI defines the agreed target, including pending features. The implemented Swagger export describes the current server. Paths below are relative to `/api/v1` except `/media/{key}`. [Canonical Frontend OpenAPI](../api/openapi.yaml) · [Implemented Swagger export](../api/swagger.json)
+The original review used `master` at `bf17eee`. The account lifecycle addendum covers the feature branch based on `c9d882d`. The canonical Frontend OpenAPI defines the agreed target, including pending features. The implemented Swagger export describes the current server. Paths below are relative to `/api/v1` except `/media/{key}`. [Canonical Frontend OpenAPI](../api/openapi.yaml) · [Implemented Swagger export](../api/swagger.json)
 
 ## Catalog list compatibility
 
@@ -55,3 +55,7 @@ The Admin API stores image metadata in PostgreSQL and files on the backend files
 ## Publication concurrency limit
 
 Variant updates and deletes acquire the Product row lock. A simultaneous Product PATCH that publishes a draft can still read the publication prerequisites before a concurrent draft Variant mutation commits. The existing publication check and save are not in that lock. [Product service](../../src/products/products.service.ts) · [Variant service](../../src/product-variants/product-variants.service.ts) · [Testing evidence](TESTING.md)
+
+## Account lifecycle addendum
+
+Runtime Swagger and the canonical contract agree on `PATCH /auth/me` and the three password endpoints. The profile response retains the bare User fields. Protected routes treat sessions with a stale or missing credential version as unauthenticated. The registration and profile request schemas document the shared 7–20 character ASCII phone rule. Responses can still return legacy stored formatting. [Frontend instructions](../api/FRONTEND_ACCOUNT_RECOVERY.md)

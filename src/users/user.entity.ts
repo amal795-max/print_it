@@ -12,6 +12,7 @@ import { UserRole } from '../authentication/roles/user-role.enum.js';
 
 @Entity('users')
 @Check('users_role_check', `"role" IN ('CUSTOMER', 'ADMIN')`)
+@Check('users_credential_version_check', 'credential_version > 0')
 @Index('users_email_ci_uq', { synchronize: false })
 @Unique('UQ_users_phone', ['phone'])
 export class User {
@@ -52,4 +53,7 @@ export class User {
 
   @Column({ name: 'updated_at', type: 'timestamptz', default: () => 'now()' })
   updatedAt!: Date;
+
+  @Column({ name: 'credential_version', type: 'integer', default: 1 })
+  credentialVersion!: number;
 }

@@ -14,6 +14,7 @@ Unit and HTTP tests live beside the implementation they exercise. The PostgreSQL
 | Database-related/offline | `src/users/user.entity.spec.ts`, `src/database/*.spec.ts`, service specs | TypeORM metadata, generated SQL, ordered migration SQL, constraints/relations, transaction and locking behavior through mocks/offline data sources |
 | PostgreSQL E2E | `test/favorites.e2e-spec.ts`, `test/orders.e2e-spec.ts`, `test/custom-manufacturing.e2e-spec.ts` | Runs Nest HTTP and real TypeORM repositories against disposable PostgreSQL databases with all application migrations. Covers Favorites, Catalog Orders, Custom Manufacturing, and the persistent inbox. |
 | PostgreSQL concurrency and rollback | `test/orders.e2e-spec.ts`, `test/custom-manufacturing.e2e-spec.ts` | Uses independent authenticated sessions and waits for PostgreSQL to report both requests blocked on a fixture transaction. Asserts committed rows, exact quantities, and transaction rollback. |
+| Account recovery E2E | `test/account-recovery.e2e-spec.ts` | Real PostgreSQL and Redis sessions, concurrent changes and resets, transactional rollback, IP and account limits, mail failure, and legacy phone preservation. A controlled email double avoids external delivery. |
 | Redis and worker integration | `test/order-notifications.e2e-spec.ts` | Uses real BullMQ and a separate worker with disposable Redis and PostgreSQL. Delivery runs in dry-run mode. A separate resilience case uses a stalled local TCP fixture. |
 | Catalog performance smoke | `test/catalog-performance.e2e-spec.ts` | Opt-in sequential loopback requests against a seeded PostgreSQL database. Records Category and Product listing latency and validates Product pagination. |
 
@@ -33,13 +34,35 @@ PRINT_IT_E2E_PG_PORT=55439 npm run test:e2e
 docker stop print-it-postgres-e2e
 ```
 
-The shared harness requires an explicit loopback PostgreSQL port and the test bootstrap database. It creates a uniquely named database from an empty template, applies all ten TypeORM migrations, and drops the database on teardown. Orders and Custom Manufacturing create a fresh app and database per case so the real login throttle stays active with independent counters. The E2E runner and Nest test startup skip environment files and use in-memory sessions. Custom Manufacturing uses real local attachment storage rooted in a temporary directory, removed after each case.
+The shared harness requires an explicit loopback PostgreSQL port and the test bootstrap database. It creates a uniquely named database from an empty template, applies all eleven TypeORM migrations, and drops the database on teardown. Orders and Custom Manufacturing create a fresh app and database per case so the real login throttle stays active with independent counters. The E2E runner and Nest test startup skip environment files. Most HTTP cases use in-memory sessions, and the account lifecycle suite uses the explicit disposable Redis port. Custom Manufacturing uses real local attachment storage rooted in a temporary directory, removed after each case.
 
 - **Favorites.** Four cases cover anonymous access, unverified login, session rotation and CSRF, invalid input, Customer and Admin ownership isolation, concurrent and repeated PUTs, idempotent DELETEs, visibility changes, stable pagination, and public product response fields.
 - **Catalog Orders.** Thirteen cases cover authenticated checkout, post-login CSRF, server-owned prices and exact decimal totals, order privacy, cancellations, simulated payments, Admin fulfillment, and the persistent inbox. Concurrent checkout with the same key stores one order and one item. Two customers who order the last unit produce one confirmed order and one pending order. PostgreSQL retains one successful attempt, zero units of the scarce variant, and a single deduction from the second variant in the cart. Two sessions paying for one order receive a replay with the same key or a conflict with different keys, with one successful attempt and one stock deduction. Competing Admin updates commit once and invalid transitions preserve the committed state. A failed payment preserves stock and can be followed by a successful payment. A case-local PostgreSQL constraint rejects the final confirmation write and verifies rollback of both the inventory update and payment attempt. Retrying the same key succeeds after removing the fixture constraint.
 - **Custom Manufacturing.** Six cases cover upload and retrieval of a valid private PNG, Admin review and quoting, Customer quote and shipping preview, acceptance, one custom order and item, payment without catalog stock deduction, and Admin fulfillment through delivery. A second customer receives `404` for the private request, attachment, quote, shipping preview, decision, and order. The concurrent issuance case persists one quote, and concurrent acceptance returns the same committed order with one line. An expired or declined quote cannot create an order. A stale shipping fee rolls back the acceptance and permits a later retry.
 
 The Orders list returns an integer at `pagination.total`, as described by runtime Swagger. The canonical `OrderList` references a shared schema that declares a decimal string. The canonical Customer order and payment routes also omit the `403` responses documented in runtime Swagger for role and CSRF rejection, where applicable. The E2E assertions capture the existing HTTP behavior. [Canonical OpenAPI](../api/openapi.yaml) · [Runtime Swagger](../../swagger.yaml)
+
+## Account lifecycle verification
+
+Use Node.js 22 and the disposable PostgreSQL service above. Start an isolated Redis service with a loopback port and pass both ports to Vitest. The account suite runs without the notification worker and uses a controlled mail double.
+
+```bash
+docker run --rm --detach --name print-it-redis-e2e --publish 127.0.0.1:56379:6379 redis:7
+PRINT_IT_E2E_PG_PORT=55439 PRINT_IT_E2E_REDIS_PORT=56379 npm run test:e2e -- test/account-recovery.e2e-spec.ts
+docker stop print-it-redis-e2e
+```
+
+The account cases verify protected profile updates and legacy phone preservation, concurrent phone uniqueness, correct and incorrect password changes, two-session revocation, stale login races, generic forgot responses, delivery failure and in-flight delivery, OTP isolation and expiry, cooldown and aggregate attempts, single consumption, and rollback. The unit and HTTP suites include CSRF, validation, old sessions, draft media access, and both permitted subjects through the Apps Script handler and mocked mail transports. [Frontend Swagger walkthrough](../api/FRONTEND_ACCOUNT_RECOVERY.md#local-swagger-walkthrough)
+
+Local feature-branch verification on 2026-12-07 used Node.js 22.23.5, PostgreSQL 16.15, and Redis 7.0.15.
+
+| Check | Result |
+| --- | --- |
+| Lockfile installation, lint, TypeScript, build | Passed. Lint emitted 28 warnings. |
+| `NODE_ENV=test npm test` | 448 passed in 48 files |
+| `npm run test:e2e -- --maxWorkers=2` with both disposable ports | 35 passed, including 10 account cases and two Redis worker cases. The opt-in performance smoke was skipped. |
+| Migration up, down, and reapply | Applied all eleven migrations, reverted the account migration to the previous ten, and reapplied it with an existing user fixture and legacy phone intact. |
+| Swagger and whitespace | Both YAML specifications and the runtime export passed OpenAPI 3.0 validation. The served runtime document matched the JSON export. The runtime spec has 60 operations on 43 paths. `git diff --check` passed. |
 
 ## Persistent notification verification
 
@@ -139,4 +162,4 @@ The project handoff records delivery of a real verification email via Apps Scrip
 
 ## Verification limits
 
-The PostgreSQL E2E suites seed verification status and simulate payments. The Redis integration verifies the notification queue in dry-run mode. Automated evidence leaves out real order email and OTP delivery, Redis-backed sessions, payment providers, Catalog media delivery in hosted storage, browser behavior, and hosted infrastructure. The Catalog smoke measures sequential public listings on loopback.
+The PostgreSQL E2E suites seed verification status and simulate payments. The Redis integration verifies the notification queue in dry-run mode. The account suite verifies Redis-backed sessions locally. Real email delivery, payment providers, hosted Catalog media, browser behavior, and hosted infrastructure are outside the automated evidence. The Catalog smoke measures sequential public listings on loopback.

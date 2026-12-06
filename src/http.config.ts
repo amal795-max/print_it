@@ -3,15 +3,23 @@ import {
   RequestMethod,
   ValidationPipe,
   VersioningType,
+  type ArgumentMetadata,
   type INestApplication,
 } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import type { ValidationError } from 'class-validator';
-import type { Request } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { readFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { parse } from 'yaml';
+import { accountResponsePath } from './authentication/account-response.js';
+import {
+  ChangePasswordDto,
+  ForgotPasswordDto,
+  ResetPasswordDto,
+  UpdateProfileDto,
+} from './authentication/dto/account.dto.js';
 import { CsrfGuard } from './authentication/guards/csrf.guard.js';
 import { GlobalExceptionFilter } from './common/global.exception.filter.js';
 import { LoggingInterceptor } from './common/interceptor/logging.interceptor.js';
@@ -29,6 +37,46 @@ const validationCodes: Record<string, string> = {
 };
 
 const favoriteProductPath = /^\/api\/v1\/favorites\/products\/[^/]+\/?$/i;
+const accountBodies = new Set([
+  UpdateProfileDto,
+  ChangePasswordDto,
+  ForgotPasswordDto,
+  ResetPasswordDto,
+]);
+
+class HttpValidationPipe extends ValidationPipe {
+  override transform(
+    value: unknown,
+    metadata: ArgumentMetadata,
+  ): Promise<unknown> {
+    if (
+      metadata.type === 'body' &&
+      metadata.metatype &&
+      accountBodies.has(metadata.metatype) &&
+      value &&
+      typeof value === 'object'
+    ) {
+      // Nest and class-transformer strip these keys before the whitelist runs.
+      const fields = Object.keys(value)
+        .filter((field) =>
+          ['__proto__', 'prototype', 'constructor'].includes(field),
+        )
+        .map((field) => ({
+          field,
+          code: 'UNEXPECTED_FIELD',
+          message: `property ${field} should not exist`,
+        }));
+      if (fields.length) {
+        throw new BadRequestException({
+          code: 'VALIDATION_ERROR',
+          message: 'Validation failed',
+          details: { fields },
+        });
+      }
+    }
+    return super.transform(value, metadata);
+  }
+}
 
 function parseBodyFor(mediaType: string) {
   return (incoming: IncomingMessage) => {
@@ -61,6 +109,12 @@ export async function configureHttp(
   app: INestApplication,
   frontendUrl = 'http://localhost:3001',
 ): Promise<void> {
+  const accountCacheControl: RequestHandler = (request, response, next) => {
+    if (accountResponsePath.test(request.path))
+      response.setHeader('Cache-Control', 'no-store');
+    next();
+  };
+  app.use(accountCacheControl);
   app.enableCors({
     origin: frontendUrl,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
@@ -91,7 +145,7 @@ export async function configureHttp(
   app.useGlobalInterceptors(new LoggingInterceptor());
   app.useGlobalGuards(new CsrfGuard());
   app.useGlobalPipes(
-    new ValidationPipe({
+    new HttpValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,

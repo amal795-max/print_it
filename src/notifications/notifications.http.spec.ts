@@ -16,6 +16,8 @@ import {
 } from 'vitest';
 import { AuthenticationController } from '../authentication/authentication.controller.js';
 import { AuthenticationService } from '../authentication/authentication.service.js';
+import { SessionIdentityService } from '../authentication/session-identity.service.js';
+import { UsersService } from '../users/users.service.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../config/session.config.js';
 import { configureHttp } from '../http.config.js';
@@ -55,6 +57,7 @@ const publicRow = {
 };
 
 describe('Notifications HTTP contract', () => {
+  const pendingUser = { ...user, id: randomUUID(), isVerified: false };
   let app: INestApplication;
   const repository = {
     findAndCount: vi.fn().mockResolvedValue([[row], 1]),
@@ -68,16 +71,27 @@ describe('Notifications HTTP contract', () => {
     const module = await Test.createTestingModule({
       controllers: [NotificationsController, AuthenticationController],
       providers: [
+        SessionIdentityService,
+        {
+          provide: UsersService,
+          useValue: {
+            findById: (id: string) => {
+              const account = [user, pendingUser].find(
+                (candidate) => candidate.id === id,
+              );
+              return account ? { ...account, credentialVersion: 1 } : null;
+            },
+          },
+        },
         NotificationsService,
         { provide: getRepositoryToken(Notification), useValue: repository },
         {
           provide: AuthenticationService,
           useValue: {
             login: ({ email }: { email: string }, req: Request) => {
-              req.session.user = {
-                ...user,
-                isVerified: email !== 'pending@example.test',
-              };
+              req.session.credentialVersion = 1;
+              req.session.user =
+                email === 'pending@example.test' ? pendingUser : user;
               return { user: req.session.user };
             },
           },
@@ -153,12 +167,10 @@ describe('Notifications HTTP contract', () => {
       expect(body.error.code).toBe('VALIDATION_ERROR');
     }
     expect(repository.findAndCount).not.toHaveBeenCalled();
-    await agent
-      .get(`${path}?page=1000000&limit=100`)
-      .expect(200, {
-        data: [publicRow],
-        pagination: { page: 1000000, limit: 100, total: 1 },
-      });
+    await agent.get(`${path}?page=1000000&limit=100`).expect(200, {
+      data: [publicRow],
+      pagination: { page: 1000000, limit: 100, total: 1 },
+    });
   });
 
   it('requires a verified session and a matching CSRF token for writes', async () => {

@@ -1,6 +1,6 @@
 # Print It backend
 
-Print It is a NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. It implements cookie-session authentication, email OTP verification, public catalog browsing, Favorites, admin catalog management, private custom-manufacturing requests, quotes, catalog checkout, customer cancellation, admin fulfillment, persistent in-app notifications, and explicitly gated mock payments.
+Print It is a NestJS and TypeScript backend for a 3D-printing and replacement-parts MVP. It implements cookie-session authentication, email OTP verification and password recovery, profile editing, public catalog browsing, Favorites, admin catalog management, private custom-manufacturing requests, quotes, catalog checkout, customer cancellation, admin fulfillment, persistent in-app notifications, and explicitly gated mock payments.
 
 ## Project repositories
 
@@ -90,6 +90,12 @@ Unsafe requests require the session cookie and `X-CSRF-Token` from `GET /api/v1/
 For OTP delivery on Render Free, see the [Apps Script setup and SMTP rollback guide](integrations/apps-script/README.md).
 
 The development seeder requires `NODE_ENV=development`, `PRINT_IT_DEV_SEED=1`, a numeric loopback `DB_HOST`, and a disposable migrated database named `print_it_dev`. Set `DEV_SEED_CUSTOMER_*` and `DEV_SEED_ADMIN_*` privately with the suffixes `FULL_NAME`, `EMAIL`, `PHONE`, and `PASSWORD`. Build with `npm run build` and run the compiled seeder with `node dist/database/seed-dev.cli.js`.
+
+## Account management and password recovery
+
+Verified users can update their own name and phone and change their password. Anonymous clients can request and redeem a separate email reset code after CSRF bootstrap. Changes and resets revoke all sessions for that account. Login once after upgrading from a build that issued sessions without a credential version.
+
+Apply TypeORM migration `1795824007000-AddAccountRecovery.ts` before serving this build. Set the optional `PASSWORD_RESET_SECRET` to a shared 32-byte hex key or use the key derived from `SESSION_SECRET`. SMTP remains the default. With `MAIL_PROVIDER=apps_script`, publish the updated existing Apps Script deployment before a hosted recovery test. Redis and development memory sessions work independently of the optional BullMQ worker and monitoring stack. [Frontend handoff and deployment order](docs/api/FRONTEND_ACCOUNT_RECOVERY.md) · [Apps Script integration](integrations/apps-script/README.md)
 
 ## In-app notifications Swagger demo
 
@@ -200,7 +206,7 @@ npm run audit:production
 npm run audit:dependencies
 ```
 
-`npm run test:e2e` runs 23 standard cases through Nest HTTP and migrated disposable PostgreSQL 16 databases. The Catalog Orders and Custom Manufacturing suites verify real database contention, rollback, ownership, fulfillment, and in-app notifications with authenticated sessions and CSRF. Set the disposable Redis port to enable two more worker regressions. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
+`npm run test:e2e` runs 23 standard cases through Nest HTTP and migrated disposable PostgreSQL 16 databases. The Catalog Orders and Custom Manufacturing suites verify real database contention, rollback, ownership, fulfillment, and in-app notifications with authenticated sessions and CSRF. Set `PRINT_IT_E2E_REDIS_PORT` to enable the worker regressions and account lifecycle suite with Redis-backed sessions. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
 
 - **Local verification.** The notifications worktree passed 411 unit, offline, CLI, and HTTP tests, 23 standard PostgreSQL cases, and two Redis worker regressions. V8 measured 80.19% line, 72.15% branch, 81.35% function, and 79.90% statement coverage. [Testing evidence](docs/submission/TESTING.md#persistent-notification-verification) · [Historical performance measurements](docs/submission/PERFORMANCE_OPTIMIZATION.md)
 - **GitHub Actions.** The updated workflow uploads coverage reports, enables notification E2E with Redis 7 and PostgreSQL 16, and publishes dependency audit outcomes. Local verification covers the checks. The submitted baseline has historical hosted CI evidence. [Workflow and audit findings](docs/submission/CI_CD.md)

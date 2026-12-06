@@ -248,7 +248,17 @@ describe('Custom Requests HTTP API', () => {
           const user = [owner, other, admin].find(
             (account) => account.email === email,
           );
-          return user ? { ...user, isVerified: true, createdAt } : null;
+          return user
+            ? { ...user, isVerified: true, createdAt, credentialVersion: 1 }
+            : null;
+        },
+        findById: async (id: string) => {
+          const user = [owner, other, admin].find(
+            (account) => account.id === id,
+          );
+          return user
+            ? { ...user, isVerified: true, createdAt, credentialVersion: 1 }
+            : null;
         },
         validatePassword: async () => true,
       })

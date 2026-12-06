@@ -34,6 +34,7 @@ describe('AuthenticationService', () => {
     otpExpiresAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+    credentialVersion: 7,
   } as User;
 
   beforeEach(() => {
@@ -94,6 +95,10 @@ describe('AuthenticationService', () => {
 
     expect(request.session.regenerate).toHaveBeenCalled();
     expect(request.session.user?.isVerified).toBe(true);
+    expect(request.session.credentialVersion).toBe(
+      sampleUser.credentialVersion,
+    );
+    expect(result.user).not.toHaveProperty('credentialVersion');
     expect(result.user.id).toBe(sampleUser.id);
     expect(result.user).not.toHaveProperty('passwordHash');
   });

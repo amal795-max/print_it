@@ -1,5 +1,6 @@
 import { ValidationPipe } from '@nestjs/common';
 import { validate } from 'class-validator';
+import { UpdateProfileDto } from './account.dto.js';
 import { UserRole } from '../roles/user-role.enum.js';
 import { LoginDto } from './login.dto.js';
 import { RegisterDto } from './register.dto.js';
@@ -61,6 +62,35 @@ describe('RegisterDto', () => {
       true,
     );
   });
+
+  it.each([
+    ['091234567', true],
+    ['1234567', true],
+    ['+963912345678', true],
+    ['+'.concat('9'.repeat(19)), true],
+    ['123456', false],
+    ['9'.repeat(21), false],
+    ['++12345678', false],
+    ['123+45678', false],
+    ['12345ABC', false],
+    ['123 45678', false],
+    ['12345678\n', false],
+    ['         ', false],
+    ['١٢٣٤٥٦٧٨', false],
+    [null, false],
+  ] as const)(
+    'applies the same phone rules to registration and profile for %j',
+    async (phone, accepted) => {
+      const registration = Object.assign(createDto(), { phone });
+      const profile = Object.assign(new UpdateProfileDto(), { phone });
+      for (const dto of [registration, profile]) {
+        const errors = await validate(dto);
+        expect(errors.some(({ property }) => property === 'phone')).toBe(
+          !accepted,
+        );
+      }
+    },
+  );
 
   it('rejects a weak password', async () => {
     const errors = await validate(createDto({ password: 'stringst' }));

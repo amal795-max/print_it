@@ -13,11 +13,9 @@ import { RegisterDto } from './dto/register.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { OtpService } from './otp/otp.service.js';
+import { toSessionUser } from './session-identity.service.js';
 
-type PublicUser = Omit<
-  User,
-  'passwordHash' | 'otp' | 'otpExpiresAt' | 'updatedAt'
->;
+type PublicUser = SessionUser & Pick<User, 'createdAt'>;
 
 export interface AuthMessage {
   message: string;
@@ -81,8 +79,9 @@ export class AuthenticationService {
 
     await this.regenerateSession(request);
 
-    const sessionUser = this.toSessionUser(user);
-    request.session.user = sessionUser;
+    request.session.user = toSessionUser(user);
+    // Keep the version of the hash we checked, even if a concurrent reset committed.
+    request.session.credentialVersion = user.credentialVersion;
     this.logger.log(`User logged in: ${user.id}`);
     return { user: this.toPublicUser(user) };
   }
@@ -93,12 +92,8 @@ export class AuthenticationService {
   async logout(request: Request): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       request.session.destroy((error?: Error) => {
-        if (error) {
-          this.logger.error('Failed to destroy session', error.stack);
-          reject(error);
-          return;
-        }
-        resolve();
+        if (error) reject(error);
+        else resolve();
       });
     });
   }
@@ -111,6 +106,20 @@ export class AuthenticationService {
     return this.toPublicUser(user);
   }
 
+  async updateProfile(
+    userId: string,
+    profile: Partial<Pick<User, 'fullName' | 'phone'>>,
+    request: Request,
+  ): Promise<PublicUser> {
+    const user = await this.usersService.updateProfile(
+      userId,
+      request.session.credentialVersion ?? 0,
+      profile,
+    );
+    request.session.user = toSessionUser(user);
+    return this.toPublicUser(user);
+  }
+
   /**
    * Lists all users for admin endpoints.
    */
@@ -119,26 +128,8 @@ export class AuthenticationService {
     return users.map((user) => this.toPublicUser(user));
   }
 
-  private toSessionUser(user: User): SessionUser {
-    return {
-      id: user.id,
-      fullName: user.fullName,
-      email: user.email,
-      phone: user.phone,
-      role: user.role,
-      isVerified: user.isVerified,
-    };
-  }
-
   private toPublicUser(user: User): PublicUser {
-    const {
-      passwordHash: _passwordHash,
-      otp: _otp,
-      otpExpiresAt: _otpExpiresAt,
-      updatedAt: _updatedAt,
-      ...publicUser
-    } = user;
-    return publicUser;
+    return { ...toSessionUser(user), createdAt: user.createdAt };
   }
 
   private regenerateSession(request: Request): Promise<void> {
