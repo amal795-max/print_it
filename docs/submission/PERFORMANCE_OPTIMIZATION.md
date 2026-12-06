@@ -4,12 +4,12 @@ The local smoke test records end-to-end HTTP latency for public Category and Pro
 
 ## Local performance smoke evidence
 
-Measured on 2026-12-06 using Node.js 24.22.1, npm 11.19.1, Vitest 4.1.12, and native PostgreSQL 16.15 on Ubuntu 24.04.5 LTS (x86-64, Intel Core i5-10300H). A fresh PostgreSQL cluster listened on `127.0.0.1:55439`. The test started the Nest HTTP stack on `127.0.0.1:3303` with in-memory sessions and a uniquely named database initialized by all nine TypeORM migrations.
+Measured on the hardening worktree on 2026-12-06 using Node.js 24.22.1, npm 11.19.1, Vitest 4.1.12, and native PostgreSQL 16.15 on Ubuntu 24.04.5 LTS (x86-64, Intel Core i5-10300H). A disposable PostgreSQL cluster listened on `127.0.0.1:55439`. The test started the Nest HTTP stack on `127.0.0.1:55303` with in-memory sessions and a uniquely named database initialized by all nine TypeORM migrations.
 
 | Public endpoint | Measured requests | Successes | Errors | p50 (ms) | p95 (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `GET /api/v1/categories` | 30 | 30 | 0 | 2.27 | 2.82 |
-| `GET /api/v1/products?page={page}&limit=20` | 30 | 30 | 0 | 9.26 | 12.20 |
+| `GET /api/v1/categories` | 30 | 30 | 0 | 1.98 | 2.82 |
+| `GET /api/v1/products?page={page}&limit=20` | 30 | 30 | 0 | 8.12 | 12.72 |
 
 The fixture contains 14 categories (12 active), 264 products (237 published), 528 variants, and 528 image metadata rows. Category returns the full active list. Product requests rotate through pages 1, 6, and 12, with 10 measurements per page and 20, 20, and 17 rows respectively. The test checks exact IDs and ordering, response shape, and the Product pagination total of `"237.00"`. Page 13 returns an empty list with the same total.
 
@@ -17,10 +17,10 @@ The run sent 67 requests in total, all successful. The table excludes three warm
 
 ### Reproduce
 
-Install dependencies with `npm ci` and start the fresh PostgreSQL 16 service from the [testing instructions](TESTING.md#postgresql-e2e). With port 3303 free, run the smoke test by itself.
+Install dependencies with `npm ci` and start the fresh PostgreSQL 16 service from the testing instructions. With port 55303 free, run the smoke test by itself. [PostgreSQL setup](TESTING.md#postgresql-e2e)
 
 ```bash
-PRINT_IT_E2E_PG_PORT=55439 PRINT_IT_PERF_ORIGIN=http://127.0.0.1:3303 \
+PRINT_IT_E2E_PG_PORT=55439 PRINT_IT_PERF_ORIGIN=http://127.0.0.1:55303 \
   npm run test:e2e -- test/catalog-performance.e2e-spec.ts --silent=false --reporter=default
 ```
 
@@ -41,7 +41,7 @@ The command prints a JSON summary. The runner binds its own app to the explicit 
 - Money arithmetic uses decimal strings and `BigInt` cents to preserve exact totals.
 - Redis is the default server-side session store, allowing sessions to survive process-local memory boundaries. The memory store is explicitly development-only.
 
-The smoke run measures the current listing implementation as a whole. It provides no before/after measurements for individual choices.
+The smoke run measures the current listing implementation as a whole. The separate PostgreSQL race tests verify persisted correctness under overlapping operations. They collect no throughput or latency samples. [Concurrency and transaction tests](TESTING.md#postgresql-e2e)
 
 ## Optional local background queue
 

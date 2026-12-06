@@ -11,7 +11,7 @@ The backend, Customer frontend, and Admin Dashboard have separate repositories a
 3. **Swagger:** [docs/api/swagger.json](../api/swagger.json) contains 52 implemented operations across 36 paths. [API_COMPATIBILITY.md](API_COMPATIBILITY.md) records frontend integration differences and pending target operations.
 4. **Project overview:** [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md).
 5. **Database design:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md) records the consistency review; [DATABASE_ERD.svg](DATABASE_ERD.svg) is the readable export.
-6. **Testing:** [TESTING.md](TESTING.md) records local unit and HTTP results, Favorites and Orders PostgreSQL E2E, and the handoff evidence for OTP delivery.
+6. **Testing:** [TESTING.md](TESTING.md) records local unit and HTTP results, Favorites, Orders, and Custom Manufacturing PostgreSQL E2E, Redis worker verification, and source coverage.
 7. **CI/CD:** [CI_CD.md](CI_CD.md) and [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). GitHub Actions verifies the backend. Render hosts the demo.
 8. **Project code:** backend modules live under [`src/`](../../src). The [demo runbook](../../demo/README.md) covers the operator CLI in [`demo/`](../../demo).
 9. **Performance optimization:** [PERFORMANCE_OPTIMIZATION.md](PERFORMANCE_OPTIMIZATION.md) documents implemented choices, the measured local p50/p95 smoke results, and measurement limits.
@@ -27,7 +27,7 @@ The backend, Customer frontend, and Admin Dashboard have separate repositories a
 
 ## Submission boundaries
 
-- Public and Admin Catalog, Favorites, catalog checkout, customer cancellation, and Admin order fulfillment are implemented. Reviews and custom reorder remain target work.
+- Public and Admin Catalog, Favorites, catalog checkout, customer cancellation, custom manufacturing through quote acceptance, and Admin order fulfillment are implemented. Reviews and custom reorder remain target work.
 - The catalog and Favorites HTTP tests cover the served runtime Swagger. The Favorites test compares `/api/docs-json` with the checked-in export.
-- Local test counts and the opt-in loopback performance measurements come from the PR #27 evidence. GitHub Actions independently verifies the master baseline. The hosted handoff records manual OTP delivery, and hosted deployment and browser verification are separate from CI. [Testing](TESTING.md) · [Performance](PERFORMANCE_OPTIMIZATION.md) · [CI/CD](CI_CD.md)
+- Local hardening test counts, coverage, and loopback performance measurements are recorded alongside historical GitHub Actions evidence. The hosted handoff records manual OTP delivery, and hosted deployment and browser verification are separate from CI. [Testing](TESTING.md) · [Performance](PERFORMANCE_OPTIMIZATION.md) · [CI/CD](CI_CD.md)
 - Admin order status notifications have an optional local BullMQ demonstration with a separate dry-run worker. [Demo instructions](../../README.md#optional-local-order-notification-demo) · [Local verification](TESTING.md#optional-local-order-notification-demo)

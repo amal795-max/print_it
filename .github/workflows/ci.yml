@@ -28,14 +28,22 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test
-        run: npm test
+      - name: Test and measure source coverage
+        run: npm run test:cov
 
       - name: Type-check
         run: npx tsc --noEmit
 
       - name: Build
         run: npm run build
+
+      - name: Upload source coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: coverage/
+          if-no-files-found: warn
 
   postgres-e2e:
     runs-on: ubuntu-latest
@@ -54,6 +62,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Check out repository
@@ -68,7 +85,52 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Migrate a disposable database and run PostgreSQL E2E
+      - name: Build the standalone notification worker
+        run: npm run build
+
+      - name: Run PostgreSQL and Redis E2E
         env:
           PRINT_IT_E2E_PG_PORT: ${{ job.services.postgres.ports[5432] }}
-        run: npm run test:e2e
+          PRINT_IT_E2E_REDIS_PORT: ${{ job.services.redis.ports[6379] }}
+        run: |
+          : "${PRINT_IT_E2E_REDIS_PORT:?Missing disposable Redis service port}"
+          npm run test:e2e
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Audit production dependencies
+        id: production
+        continue-on-error: true
+        run: npm run audit:production
+
+      - name: Audit all dependencies
+        id: all
+        continue-on-error: true
+        run: npm run audit:dependencies
+
+      - name: Publish audit outcomes
+        if: always()
+        env:
+          PRODUCTION_AUDIT_RESULT: ${{ steps.production.outcome }}
+          FULL_AUDIT_RESULT: ${{ steps.all.outcome }}
+        run: |
+          {
+            echo '## npm dependency audit'
+            echo "- Production dependencies — $PRODUCTION_AUDIT_RESULT"
+            echo "- Full dependency tree — $FULL_AUDIT_RESULT"
+            echo 'See the audit step logs for advisory details or registry errors.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$PRODUCTION_AUDIT_RESULT" != success || "$FULL_AUDIT_RESULT" != success ]]; then
+            echo '::warning::An npm audit check did not succeed. See the audit logs.'
+          fi
