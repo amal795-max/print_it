@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { createSessionMiddleware } from './config/session.config.js';
 import { configureHttp } from './http.config.js';
+import { isMetricsEnabled } from './monitoring/monitoring.env.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -25,6 +26,11 @@ async function bootstrap() {
 
   console.log(`Application is running on: http://localhost:${port}/api/v1`);
   console.log(`Swagger Docs available at: http://localhost:${port}/api/docs`);
+  if (isMetricsEnabled()) {
+    console.log(
+      `Prometheus metrics (local/ops only): http://localhost:${port}/metrics`,
+    );
+  }
 }
 
 void bootstrap();

@@ -12,7 +12,7 @@ Both jobs passed on `master` at `bf17eee` after PR #27 merged, including the mig
 
 Backend CI also passed on PR #29 at `e959758`. Local verification recorded 407 passing unit and HTTP tests and eight passing standard PostgreSQL E2E cases. A separate local run passed all 11 E2E cases with the two Redis integration cases and the Catalog performance case enabled. The Redis demonstration exercised a real job with a separate worker, including a delayed retry and dry-run completion. [PR #29 GitHub Actions run](https://github.com/amal795-max/print_it/actions/runs/47580677946) · [Local Redis verification](TESTING.md#optional-local-order-notification-demo)
 
-The updated workflow was reviewed locally. Its hosted checks and artifact upload have yet to run on the hardening branch. [Local command results](TESTING.md#submission-verification)
+GitHub Actions run `47657837162` verified master commit `a70f6768afe8f8d3aac65c75ca43f2741077512b`. The verification job uploaded `backend-coverage`, the PostgreSQL and Redis E2E step passed, and the dependency audit reporting job completed. This run covers the persistent notifications baseline. The monitoring integration is verified separately on local services. [GitHub Actions run](https://github.com/amal795-max/print_it/actions/runs/47657837162) · [Baseline test results](TESTING.md#persistent-notification-verification)
 
 ## Dependency audit
 
