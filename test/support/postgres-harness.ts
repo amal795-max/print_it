@@ -6,11 +6,15 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
-import { DataSource } from 'typeorm';
+import request, { type Test as HttpTest } from 'supertest';
+import { DataSource, type QueryRunner } from 'typeorm';
 import { expect, vi } from 'vitest';
 import { UserRole } from '../../src/authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../../src/config/session.config.js';
+import {
+  AttachmentStorage,
+  LocalAttachmentStorage,
+} from '../../src/custom-requests/attachment-storage.js';
 import { configureHttp } from '../../src/http.config.js';
 import { User } from '../../src/users/user.entity.js';
 import { hashUserPassword } from '../../src/users/user-password.js';
@@ -26,9 +30,14 @@ export const csrfPath = '/api/v1/auth/csrf-token';
 export const loginPath = '/api/v1/auth/login';
 
 export function createPostgresHarness({
+  attachmentDirectory,
   mockPayments = false,
   orderNotificationsRedisPort,
-}: { mockPayments?: boolean; orderNotificationsRedisPort?: number } = {}) {
+}: {
+  attachmentDirectory?: string;
+  mockPayments?: boolean;
+  orderNotificationsRedisPort?: number;
+} = {}) {
   let maintenance: DataSource | undefined;
   let database: string | undefined;
   let app: INestApplication | undefined;
@@ -105,9 +114,15 @@ export function createPostgresHarness({
 
       // Load AppModule only after setting the test configuration.
       const { AppModule } = await import('../../src/app.module.js');
-      const module = await Test.createTestingModule({
+      const builder = Test.createTestingModule({
         imports: [AppModule],
-      }).compile();
+      });
+      if (attachmentDirectory) {
+        builder
+          .overrideProvider(AttachmentStorage)
+          .useValue(new LocalAttachmentStorage(attachmentDirectory));
+      }
+      const module = await builder.compile();
       app = module.createNestApplication({ logger: false });
       const config = app.get(ConfigService);
       app.use(helmet());
@@ -133,6 +148,67 @@ export function createPostgresHarness({
       }
     },
   };
+}
+
+export const fixtureShippingAddress = {
+  recipientName: 'Order fixture',
+  phone: '+15550100000',
+  city: 'Damascus',
+  details: 'Fixture street, building 12',
+};
+
+export async function raceWhileLocked(
+  dataSource: DataSource,
+  lock: (locker: QueryRunner) => Promise<unknown>,
+  requests: [HttpTest, HttpTest],
+) {
+  const locker = dataSource.createQueryRunner();
+  try {
+    await locker.startTransaction();
+    await lock(locker);
+    const [{ pid }]: { pid: number }[] = await locker.query(
+      'SELECT pg_backend_pid() AS pid',
+    );
+    const pending = requests.map((test) =>
+      Promise.resolve(test.timeout({ deadline: 4_000 })),
+    );
+    const settled = Promise.allSettled(pending);
+    try {
+      await expect
+        .poll(
+          async () => {
+            // A row waiter can queue behind the other HTTP transaction.
+            const [result]: { waiting: number }[] = await dataSource.query(
+              `
+          WITH RECURSIVE blocked(pid) AS (
+            SELECT $1::integer
+            UNION
+            SELECT activity.pid
+            FROM pg_stat_activity AS activity
+            JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+            WHERE activity.datname = current_database()
+          )
+          SELECT count(*)::int - 1 AS waiting FROM blocked
+        `,
+              [pid],
+            );
+            return result.waiting;
+          },
+          { timeout: 2_500 },
+        )
+        .toBe(requests.length);
+    } finally {
+      await locker.rollbackTransaction();
+      await settled;
+    }
+    return Promise.all(pending);
+  } finally {
+    try {
+      if (locker.isTransactionActive) await locker.rollbackTransaction();
+    } finally {
+      await locker.release();
+    }
+  }
 }
 
 export async function createAuthFixtures(app: INestApplication) {

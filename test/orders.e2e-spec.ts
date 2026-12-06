@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { DataSource } from 'typeorm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DataSource, In } from 'typeorm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { UserRole } from '../src/authentication/roles/user-role.enum.js';
 import type { CreateCatalogOrderDto } from '../src/orders/dto/create-catalog-order.dto.js';
 import { OrderItem } from '../src/orders/order-item.entity.js';
@@ -13,31 +13,28 @@ import {
   createAuthFixtures,
   createPostgresHarness,
   csrfPath,
+  fixtureShippingAddress as shippingAddress,
   loginPath,
+  raceWhileLocked,
 } from './support/postgres-harness.js';
 
 const ordersPath = '/api/v1/orders';
-const shippingAddress = {
-  recipientName: 'Order fixture',
-  phone: '+15550100000',
-  city: 'Damascus',
-  details: 'Fixture street, building 12',
-};
 
 describe('Catalog Orders with migrated PostgreSQL', () => {
-  const harness = createPostgresHarness({ mockPayments: true });
+  let harness: ReturnType<typeof createPostgresHarness>;
   let dataSource: DataSource;
   let auth: Awaited<ReturnType<typeof createAuthFixtures>>;
 
-  beforeAll(async () => {
+  beforeEach(async () => {
+    harness = createPostgresHarness({ mockPayments: true });
     const app = await harness.start();
     dataSource = app.get(DataSource);
     auth = await createAuthFixtures(app);
   }, 45_000);
 
-  afterAll(() => harness.stop());
+  afterEach(() => harness.stop());
 
-  async function seedCatalog() {
+  async function seedCatalog(hingeStock = 5) {
     const product = await dataSource.getRepository(Product).save({
       title: 'Replacement hinge',
       description: 'Catalog checkout fixture',
@@ -45,7 +42,7 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
     });
     const [hinge, pin] = await dataSource.getRepository(ProductVariant).save(
       [
-        { color: 'Black', price: '12.35', stockQuantity: 5 },
+        { color: 'Black', price: '12.35', stockQuantity: hingeStock },
         { color: 'Blue', price: '2.05', stockQuantity: 8 },
       ].map((variant) => ({
         ...variant,
@@ -74,6 +71,19 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
       .set('Idempotency-Key', key)
       .set('X-CSRF-Token', customer.token)
       .send(body);
+  }
+
+  function payForOrder(
+    customer: Awaited<ReturnType<typeof auth.signIn>>,
+    orderId: string,
+    key = randomUUID(),
+    testScenario: 'SUCCESS' | 'FAILURE' = 'SUCCESS',
+  ) {
+    return customer.agent
+      .post(`${ordersPath}/${orderId}/payment-attempts`)
+      .set('Idempotency-Key', key)
+      .set('X-CSRF-Token', customer.token)
+      .send({ testScenario });
   }
 
   it('requires verified login, a session cookie, and a matching post-login CSRF token', async () => {
@@ -315,12 +325,7 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
     expect(unpaid.error.code).toBe('INVALID_STATE');
 
     const key = randomUUID();
-    const pay = () =>
-      customer.agent
-        .post(`${ordersPath}/${order.id}/payment-attempts`)
-        .set('Idempotency-Key', key)
-        .set('X-CSRF-Token', customer.token)
-        .send({ testScenario: 'SUCCESS' });
+    const pay = () => payForOrder(customer, order.id, key);
     const { body: paid } = await pay().expect(201);
     expect(paid).toMatchObject({
       order: { id: order.id, status: 'CONFIRMED' },
@@ -357,5 +362,288 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
     await expect(
       dataSource.getRepository(Order).findOneByOrFail({ id: order.id }),
     ).resolves.toMatchObject({ status: 'DELIVERED' });
+  });
+
+  it('creates one order and one item when two sessions check out with the same key', async () => {
+    const user = await auth.seedUser();
+    const first = await auth.signIn(user);
+    const second = await auth.signIn(user);
+    const { hinge } = await seedCatalog();
+    const cart = checkout(hinge.id);
+    const key = randomUUID();
+
+    const [replay, created] = (
+      await raceWhileLocked(
+        dataSource,
+        (locker) => locker.query('LOCK TABLE orders IN SHARE MODE'),
+        [placeOrder(first, cart, key), placeOrder(second, cart, key)],
+      )
+    ).sort((a, b) => a.status - b.status);
+
+    expect([replay.status, created.status]).toEqual([200, 201]);
+    expect(replay.body).toEqual(created.body);
+    const orderId: string = created.body.id;
+    await expect(
+      dataSource.getRepository(Order).findBy({ customerId: user.id }),
+    ).resolves.toMatchObject([{ id: orderId, status: 'PENDING_PAYMENT' }]);
+    await expect(
+      dataSource.getRepository(OrderItem).findBy({ orderId }),
+    ).resolves.toMatchObject([{ productVariantId: hinge.id, quantity: 2 }]);
+    await expect(
+      dataSource
+        .getRepository(ProductVariant)
+        .findOneByOrFail({ id: hinge.id }),
+    ).resolves.toMatchObject({ stockQuantity: 5 });
+  });
+
+  it('allows only one customer to pay for the last unit and preserves the losing cart', async () => {
+    const first = await auth.signIn(await auth.seedUser());
+    const second = await auth.signIn(await auth.seedUser());
+    const { hinge, pin } = await seedCatalog(1);
+    const cart = checkout(hinge.id, 1);
+    cart.items.push({ variantId: pin.id, quantity: 1 });
+    const { body: firstOrder } = await placeOrder(first, cart).expect(201);
+    const { body: secondOrder } = await placeOrder(second, cart).expect(201);
+    const orderIds: string[] = [firstOrder.id, secondOrder.id];
+
+    const results = await raceWhileLocked(
+      dataSource,
+      (locker) =>
+        locker.manager.findOneOrFail(ProductVariant, {
+          where: { id: hinge.id },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      [payForOrder(first, orderIds[0]), payForOrder(second, orderIds[1])],
+    );
+    const [paid, rejected] = results.toSorted((a, b) => a.status - b.status);
+    expect([paid.status, rejected.status]).toEqual([201, 409]);
+    expect(rejected.body.error.code).toBe('OUT_OF_STOCK');
+    const winner = orderIds[results.indexOf(paid)];
+    const loser = orderIds[results.indexOf(rejected)];
+    expect(paid.body.order).toMatchObject({ id: winner, status: 'CONFIRMED' });
+    const orders = dataSource.getRepository(Order);
+    await expect(orders.findOneByOrFail({ id: winner })).resolves.toMatchObject(
+      { status: 'CONFIRMED' },
+    );
+    await expect(orders.findOneByOrFail({ id: loser })).resolves.toMatchObject({
+      status: 'PENDING_PAYMENT',
+    });
+    await expect(
+      dataSource
+        .getRepository(PaymentAttempt)
+        .findBy({ orderId: In(orderIds) }),
+    ).resolves.toMatchObject([
+      { id: paid.body.attempt.id, orderId: winner, status: 'SUCCEEDED' },
+    ]);
+    const variants = dataSource.getRepository(ProductVariant);
+    await expect(
+      variants.findOneByOrFail({ id: hinge.id }),
+    ).resolves.toMatchObject({ stockQuantity: 0 });
+    await expect(
+      variants.findOneByOrFail({ id: pin.id }),
+    ).resolves.toMatchObject({ stockQuantity: 7 });
+    await expect(
+      dataSource.getRepository(OrderItem).countBy({ orderId: loser }),
+    ).resolves.toBe(2);
+  });
+
+  it.each([
+    { keyMode: 'identical', otherStatus: 200 },
+    { keyMode: 'different', otherStatus: 409 },
+  ])(
+    'deducts stock and records one successful payment for concurrent $keyMode keys',
+    async ({ keyMode, otherStatus }) => {
+      const user = await auth.seedUser();
+      const first = await auth.signIn(user);
+      const second = await auth.signIn(user);
+      const { hinge } = await seedCatalog();
+      const { body } = await placeOrder(first, checkout(hinge.id)).expect(201);
+      const orderId: string = body.id;
+      const key = randomUUID();
+
+      const results = await raceWhileLocked(
+        dataSource,
+        (locker) =>
+          locker.manager.findOneOrFail(Order, {
+            where: { id: orderId },
+            lock: { mode: 'pessimistic_write' },
+          }),
+        [
+          payForOrder(first, orderId, key),
+          payForOrder(
+            second,
+            orderId,
+            keyMode === 'identical' ? key : randomUUID(),
+          ),
+        ],
+      );
+      expect(results.map(({ status }) => status)).toEqual(
+        expect.arrayContaining([201, otherStatus]),
+      );
+      const paid = results.find(({ status }) => status === 201)!;
+      const other = results.find(({ status }) => status === otherStatus)!;
+      if (keyMode === 'identical') expect(other.body).toEqual(paid.body);
+      else expect(other.body.error.code).toBe('INVALID_STATE');
+      await expect(
+        dataSource.getRepository(Order).findOneByOrFail({ id: orderId }),
+      ).resolves.toMatchObject({ status: 'CONFIRMED' });
+      await expect(
+        dataSource.getRepository(PaymentAttempt).findBy({ orderId }),
+      ).resolves.toMatchObject([
+        { id: paid.body.attempt.id, status: 'SUCCEEDED', amount: body.total },
+      ]);
+      await expect(
+        dataSource
+          .getRepository(ProductVariant)
+          .findOneByOrFail({ id: hinge.id }),
+      ).resolves.toMatchObject({ stockQuantity: 3 });
+    },
+  );
+
+  it('serializes competing Admin transitions and rejects an invalid follow-up', async () => {
+    const customer = await auth.signIn(await auth.seedUser());
+    const first = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
+    const second = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
+    const { hinge } = await seedCatalog();
+    const { body } = await placeOrder(customer, checkout(hinge.id)).expect(201);
+    const orderId: string = body.id;
+    await payForOrder(customer, orderId).expect(201);
+    const advance = (admin: typeof first, status: string) =>
+      admin.agent
+        .patch(`/api/v1/admin/orders/${orderId}`)
+        .set('X-CSRF-Token', admin.token)
+        .send({ status });
+
+    const [advanced, rejected] = (
+      await raceWhileLocked(
+        dataSource,
+        (locker) =>
+          locker.manager.findOneOrFail(Order, {
+            where: { id: orderId },
+            lock: { mode: 'pessimistic_write' },
+          }),
+        [
+          advance(first, 'READY_FOR_DELIVERY'),
+          advance(second, 'READY_FOR_DELIVERY'),
+        ],
+      )
+    ).sort((a, b) => a.status - b.status);
+    expect([advanced.status, rejected.status]).toEqual([200, 409]);
+    expect(advanced.body).toMatchObject({
+      id: orderId,
+      status: 'READY_FOR_DELIVERY',
+    });
+    expect(rejected.body.error.code).toBe('INVALID_STATE');
+    const { body: skipped } = await advance(second, 'DELIVERED').expect(409);
+    expect(skipped.error.code).toBe('INVALID_STATE');
+    await expect(
+      dataSource.getRepository(Order).findOneByOrFail({ id: orderId }),
+    ).resolves.toMatchObject({ status: 'READY_FOR_DELIVERY' });
+  });
+
+  it('preserves a failed attempt and deducts stock only on a subsequent successful payment', async () => {
+    const customer = await auth.signIn(await auth.seedUser());
+    const { hinge } = await seedCatalog();
+    const { body } = await placeOrder(customer, checkout(hinge.id)).expect(201);
+    const orderId: string = body.id;
+    const attempts = dataSource.getRepository(PaymentAttempt);
+    const orders = dataSource.getRepository(Order);
+    const variants = dataSource.getRepository(ProductVariant);
+    const key = randomUUID();
+    const { body: failed } = await payForOrder(
+      customer,
+      orderId,
+      key,
+      'FAILURE',
+    ).expect(201);
+    await expect(attempts.findBy({ orderId })).resolves.toMatchObject([
+      {
+        id: failed.attempt.id,
+        status: 'FAILED',
+        failureReason: 'SIMULATED_FAILURE',
+        amount: body.total,
+      },
+    ]);
+    await expect(
+      orders.findOneByOrFail({ id: orderId }),
+    ).resolves.toMatchObject({ status: 'PENDING_PAYMENT' });
+    await expect(
+      variants.findOneByOrFail({ id: hinge.id }),
+    ).resolves.toMatchObject({ stockQuantity: 5 });
+
+    const { body: paid } = await payForOrder(customer, orderId).expect(201);
+    const stored = await attempts.find({
+      where: { orderId },
+      order: { status: 'ASC' },
+    });
+    expect(stored).toMatchObject([
+      {
+        id: failed.attempt.id,
+        status: 'FAILED',
+        failureReason: 'SIMULATED_FAILURE',
+        amount: body.total,
+      },
+      {
+        id: paid.attempt.id,
+        status: 'SUCCEEDED',
+        failureReason: null,
+        amount: body.total,
+      },
+    ]);
+    await expect(
+      orders.findOneByOrFail({ id: orderId }),
+    ).resolves.toMatchObject({ status: 'CONFIRMED' });
+    await expect(
+      variants.findOneByOrFail({ id: hinge.id }),
+    ).resolves.toMatchObject({ stockQuantity: 3 });
+  });
+
+  it('rolls back stock and the payment row if PostgreSQL rejects order confirmation', async () => {
+    const customer = await auth.signIn(await auth.seedUser());
+    const { hinge } = await seedCatalog();
+    const cart = checkout(hinge.id);
+    cart.shippingAddress = {
+      ...shippingAddress,
+      details: 'Reject confirmation in E2E',
+    };
+    const { body } = await placeOrder(customer, cart).expect(201);
+    const orderId: string = body.id;
+    const key = randomUUID();
+    const attempts = dataSource.getRepository(PaymentAttempt);
+    const orders = dataSource.getRepository(Order);
+    const variants = dataSource.getRepository(ProductVariant);
+
+    // Fail the final write, after the inventory update and attempt insert.
+    await dataSource.query(`
+      ALTER TABLE orders ADD CONSTRAINT e2e_reject_confirmation
+      CHECK (status <> 'CONFIRMED' OR shipping_address->>'details' <> 'Reject confirmation in E2E')
+    `);
+    try {
+      await payForOrder(customer, orderId, key).expect(500);
+      await expect(attempts.countBy({ orderId })).resolves.toBe(0);
+      await expect(
+        orders.findOneByOrFail({ id: orderId }),
+      ).resolves.toMatchObject({ status: 'PENDING_PAYMENT' });
+      await expect(
+        variants.findOneByOrFail({ id: hinge.id }),
+      ).resolves.toMatchObject({ stockQuantity: 5 });
+    } finally {
+      await dataSource.query(
+        'ALTER TABLE orders DROP CONSTRAINT e2e_reject_confirmation',
+      );
+    }
+
+    const { body: paid } = await payForOrder(customer, orderId, key).expect(
+      201,
+    );
+    await expect(attempts.findBy({ orderId })).resolves.toMatchObject([
+      { id: paid.attempt.id, status: 'SUCCEEDED' },
+    ]);
+    await expect(
+      orders.findOneByOrFail({ id: orderId }),
+    ).resolves.toMatchObject({ status: 'CONFIRMED' });
+    await expect(
+      variants.findOneByOrFail({ id: hinge.id }),
+    ).resolves.toMatchObject({ stockQuantity: 3 });
   });
 });

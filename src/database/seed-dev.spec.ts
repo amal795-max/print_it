@@ -103,7 +103,7 @@ it('inserts verified accounts with canonical roles and bcrypt hashes, then skips
   expect(email.getSql?.('"email"')).toBe(
     'lower(btrim("email")) = lower(btrim(:email))',
   );
-  expect(db.rows.map(({ passwordHash, ...row }) => row)).toEqual([
+  expect(db.rows.map(({ passwordHash: _passwordHash, ...row }) => row)).toEqual([
     {
       role: UserRole.CUSTOMER,
       fullName: env.DEV_SEED_CUSTOMER_FULL_NAME,

@@ -820,7 +820,9 @@ describe('Quotes HTTP API', () => {
   it('returns one creation and one conflict for concurrent quote submissions', async () => {
     const [first, second] = await Promise.all([login(admin), login(admin)]);
     const results = await Promise.all([issue(first), issue(second)]);
-    expect(results.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect(results.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+      201, 409,
+    ]);
     expect(results.find(({ status }) => status === 409)?.body.error.code).toBe(
       'INVALID_STATE',
     );

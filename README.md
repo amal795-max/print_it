@@ -172,16 +172,19 @@ Enqueue is best-effort after the commit. A crash or Redis outage in that gap can
 
 ```bash
 npm run lint
-npm test
+NODE_ENV=test npm test
+NODE_ENV=test npm run test:cov
 npx tsc --noEmit
 npm run build
 git diff --check
+npm run audit:production
+npm run audit:dependencies
 ```
 
-`npm run test:e2e` runs four Favorites and four Catalog Orders cases through Nest HTTP and disposable PostgreSQL 16 databases initialized by the migrations. Orders E2E covers authentication, CSRF, server-side pricing, idempotency, ownership, cancellation, simulated payment, and Admin fulfillment. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
+`npm run test:e2e` runs 21 standard cases through Nest HTTP and migrated disposable PostgreSQL 16 databases. The Catalog Orders and Custom Manufacturing suites verify real database contention, rollback, ownership, and fulfillment with authenticated sessions and CSRF. Set the disposable Redis port to enable two more notification cases. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
 
-- **Local verification.** The PR #27 evidence records 386 passing unit and HTTP tests and eight passing PostgreSQL E2E cases. The separate opt-in smoke test measured p50/p95 for sequential Category and Product listings on loopback. [Testing evidence](docs/submission/TESTING.md) · [Performance measurements](docs/submission/PERFORMANCE_OPTIMIZATION.md)
-- **GitHub Actions.** Both `verify` and `postgres-e2e` passed on `master` at `bf17eee`. The workflow verifies the backend through disposable services and has no deployment step. [GitHub Actions run 47574523672](https://github.com/amal795-max/print_it/actions/runs/47574523672)
+- **Local verification.** The hardening run passed 407 unit, offline, CLI, and HTTP tests, 21 standard PostgreSQL cases, two Redis notification cases, and one sequential Catalog smoke case. V8 measured 79.94% line, 72.00% branch, 81.19% function, and 79.69% statement coverage. [Testing evidence](docs/submission/TESTING.md) · [Performance measurements](docs/submission/PERFORMANCE_OPTIMIZATION.md)
+- **GitHub Actions.** The updated workflow uploads coverage reports, enables notification E2E with Redis 7 and PostgreSQL 16, and publishes dependency audit outcomes. Local verification covers the checks. The submitted baseline has historical hosted CI evidence. [Workflow and audit findings](docs/submission/CI_CD.md)
 - **Hosted demonstration.** The project handoff records manual confirmation of a real verification email via Google Apps Script on Render. Hosted checkout, browser integration, and hosted performance are outside the recorded automated evidence. [Deployment and verification](docs/submission/CI_CD.md)
 
 ## Important boundaries

@@ -21,6 +21,8 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "audit:dependencies": "npm audit",
+    "audit:production": "npm audit --omit=dev",
     "seed:catalog": "node demo/seed-catalog.mjs",
     "seed:dev": "node --loader ts-node/esm ./src/database/seed-dev.cli.ts",
     "typeorm": "typeorm-ts-node-esm -d ./src/data-source.ts",
@@ -62,6 +64,11 @@
     "sharp": "^0.35.6",
     "typeorm": "^1.1.3",
     "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "@nestjs/cli": {
+      "minimatch": "11.0.10"
+    }
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",

@@ -1077,7 +1077,9 @@ describe('Custom Requests HTTP API', () => {
       review(administrator, original.id, { status: 'UNDER_REVIEW' }),
       review(administrator, original.id, { status: 'UNDER_REVIEW' }),
     ]);
-    expect(starts.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(starts.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
     await review(administrator, original.id, {
       status: 'NEEDS_INFO',
       reviewNote: 'Missing width.',
@@ -1086,7 +1088,9 @@ describe('Custom Requests HTTP API', () => {
       withPng(resubmit(customer, original.id)),
       withPng(resubmit(customer, original.id)),
     ]);
-    expect(retries.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(retries.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
     expect(retries.find(({ status }) => status === 409)?.body.error.code).toBe(
       'INVALID_STATE',
     );
