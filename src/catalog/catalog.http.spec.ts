@@ -313,6 +313,22 @@ describe('Catalog HTTP API', () => {
     });
   });
 
+  it('advertises keyed draft creation and accepts a version-8 key only from an authenticated admin', async () => {
+    const { agent } = await signIn();
+    const { body: { csrfToken } } = await agent.get('/api/v1/auth/csrf-token').expect(200);
+    const id = '9d217979-9036-84ed-b12c-44f095e89470';
+    const payload = { title: 'حامل صغير', description: 'حامل مطبوع لحفظ القطع الصغيرة.' };
+
+    await agent.get(productsPath).expect('X-Catalog-Product-Idempotency', 'uuid-v8');
+    await agent.post(productsPath).set('Idempotency-Key', id).send(payload).expect(403);
+    await agent.post(productsPath).set('X-CSRF-Token', csrfToken)
+      .set('Idempotency-Key', randomUUID()).send(payload).expect(400);
+    await agent.post(productsPath).set('X-CSRF-Token', csrfToken)
+      .set('Idempotency-Key', id).send(payload).expect(201);
+    expect(products.create).toHaveBeenLastCalledWith(expect.objectContaining(payload), id);
+    products.create.mockClear();
+  });
+
   it('rejects invalid admin product pagination with field-level errors', async () => {
     const { agent } = await signIn();
     const queries = [

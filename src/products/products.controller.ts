@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Header,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -24,6 +26,8 @@ import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { AdminProductsPageDto } from './dto/admin-products-page.dto.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update.product.dto.js';
+
+const productIdempotencyKey = new ParseUUIDPipe({ version: '8' });
 import { ProductsService } from './products.service.js';
 
 @ApiTags('Admin - Catalog')
@@ -38,8 +42,18 @@ export class ProductsController {
   @ApiSecurity('CsrfToken')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create unpublished catalog product' })
-  create(@Body() createProductDto: CreateProductDto) {
-    return this.productsService.create(createProductDto);
+  async create(
+    @Body() createProductDto: CreateProductDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
+    const productId =
+      key === undefined
+        ? undefined
+        : await productIdempotencyKey.transform(key, { type: 'custom' });
+    return this.productsService.create(
+      createProductDto,
+      productId?.toLowerCase(),
+    );
   }
 
   @Patch(':id')
@@ -54,6 +68,7 @@ export class ProductsController {
   }
 
   @Get()
+  @Header('X-Catalog-Product-Idempotency', 'uuid-v8')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'List all products including unpublished' })
   getAll(@Query() query: AdminProductsPageDto) {
