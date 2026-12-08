@@ -11,10 +11,15 @@ import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Public } from '../authentication/public.decorator.js';
+import { sessionGuardProviders } from '../authentication/guards/session-guard.providers.js';
+import { SessionIdentityService } from '../authentication/session-identity.service.js';
 import { configureHttp } from '../http.config.js';
+import { UsersService } from '../users/users.service.js';
 import { MonitoringModule } from './monitoring.module.js';
 
 @Controller('probe')
+@Public()
 class ProbeController {
   @Get('ok')
   ok() {
@@ -50,6 +55,11 @@ describe('Monitoring HTTP', () => {
           MonitoringModule.register(),
         ],
         controllers: [ProbeController],
+        providers: [
+          ...sessionGuardProviders,
+          SessionIdentityService,
+          { provide: UsersService, useValue: {} },
+        ],
       }).compile();
       app = module.createNestApplication({ logger: false });
       await configureHttp(app);
@@ -84,6 +94,11 @@ describe('Monitoring HTTP', () => {
           MonitoringModule.register(),
         ],
         controllers: [ProbeController],
+        providers: [
+          ...sessionGuardProviders,
+          SessionIdentityService,
+          { provide: UsersService, useValue: {} },
+        ],
       }).compile();
       app = module.createNestApplication({ logger: false });
       await configureHttp(app);
@@ -96,7 +111,10 @@ describe('Monitoring HTTP', () => {
     });
 
     it('requires the metrics bearer token', async () => {
-      await request(app.getHttpServer()).get('/metrics').expect(401);
+      const { body } = await request(app.getHttpServer())
+        .get('/metrics')
+        .expect(401);
+      expect(body.error.code).toBe('METRICS_UNAUTHORIZED');
       await request(app.getHttpServer())
         .get('/metrics')
         .set('Authorization', 'Bearer incorrect-token')

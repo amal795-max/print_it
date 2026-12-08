@@ -5,6 +5,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthenticationModule } from './authentication/authentication.module.js';
+import { sessionGuardProviders } from './authentication/guards/session-guard.providers.js';
 import { databaseConfig } from './config/database.config.js';
 import { mailConfig } from './config/mail.config.js';
 import { CustomRequestsModule } from './custom-requests/custom-requests.module.js';
@@ -63,6 +64,7 @@ import { MonitoringModule } from './monitoring/monitoring.module.js';
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
     },
+    ...sessionGuardProviders,
   ],
 })
 export class AppModule {}

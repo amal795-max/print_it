@@ -14,6 +14,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { sessionGuardProviders } from '../../authentication/guards/session-guard.providers.js';
 import { AuthenticationController } from '../../authentication/authentication.controller.js';
 import { AuthenticationService } from '../../authentication/authentication.service.js';
 import { SessionIdentityService } from '../../authentication/session-identity.service.js';
@@ -57,6 +58,7 @@ describe('Favorites HTTP contract', () => {
     const module = await Test.createTestingModule({
       controllers: [FavoritesController, AuthenticationController],
       providers: [
+        ...sessionGuardProviders,
         SessionIdentityService,
         {
           provide: UsersService,

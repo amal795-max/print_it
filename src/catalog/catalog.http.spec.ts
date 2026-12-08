@@ -20,6 +20,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { sessionGuardProviders } from '../authentication/guards/session-guard.providers.js';
 import { AuthenticationController } from '../authentication/authentication.controller.js';
 import { AuthenticationService } from '../authentication/authentication.service.js';
 import { SessionIdentityService } from '../authentication/session-identity.service.js';
@@ -37,6 +38,7 @@ import { ProductImagesService } from '../product-images/product-images.service.j
 import { ProductMediaController } from '../product-images/product-media.controller.js';
 import { ProductVariantsController } from '../product-variants/product-variants.controller.js';
 import { ProductVariantsService } from '../product-variants/product-variants.service.js';
+import { CatalogProductsController } from '../products/catalog-products.controller.js';
 import { Product } from '../products/entities/product.entity.js';
 import { ProductsController } from '../products/products.controller.js';
 import { ProductsService } from '../products/products.service.js';
@@ -104,10 +106,20 @@ describe('Catalog HTTP API', () => {
     startingPrice: null,
   }));
   const findAndCountProducts = vi.fn(
-    ({ skip, take }: { skip: number; take: number }) => [
-      catalogProducts.slice(skip, skip + take),
-      catalogProducts.length,
-    ],
+    ({
+      skip,
+      take,
+      where,
+    }: {
+      skip: number;
+      take: number;
+      where?: { isActive: boolean }[];
+    }) => {
+      const matches = where
+        ? catalogProducts.filter((item) => item.isActive === where[0].isActive)
+        : catalogProducts;
+      return [matches.slice(skip, skip + take), matches.length];
+    },
   );
   const images = new Map<string, ProductImage>();
   const saveImage = vi.fn(
@@ -130,12 +142,14 @@ describe('Catalog HTTP API', () => {
         AuthenticationController,
         CategoriesController,
         AdminCategoriesController,
+        CatalogProductsController,
         ProductsController,
         ProductVariantsController,
         ProductImagesController,
         ProductMediaController,
       ],
       providers: [
+        ...sessionGuardProviders,
         SessionIdentityService,
         {
           provide: UsersService,
@@ -176,7 +190,13 @@ describe('Catalog HTTP API', () => {
         {
           provide: getRepositoryToken(Product),
           useValue: {
-            findOne: () => product,
+            findOne: ({ where }: { where: { id: string; isActive?: boolean } }) =>
+              where.isActive === undefined
+                ? product
+                : catalogProducts.find(
+                    (item) =>
+                      item.id === where.id && item.isActive === where.isActive,
+                  ) ?? null,
             findAndCount: findAndCountProducts,
           },
         },
@@ -285,6 +305,16 @@ describe('Catalog HTTP API', () => {
       name.startsWith('print-it-image-upload-'),
     );
   }
+
+  it('lets anonymous clients list and read published products while hiding drafts', async () => {
+    const client = request(app.getHttpServer());
+    const path = '/api/v1/products';
+    const [published, draft] = catalogProducts;
+    const { body } = await client.get(path).expect(200);
+    expect(body.data).toMatchObject([{ id: published.id }]);
+    await client.get(`${path}/${published.id}`).expect(200);
+    await client.get(`${path}/${draft.id}`).expect(404);
+  });
 
   it('paginates all admin products with defaults, a stable order, and a decimal-string total', async () => {
     const { agent } = await signIn();
