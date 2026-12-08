@@ -66,6 +66,8 @@ const attemptResponse = {
 };
 const orders = {
   listForAdmin: vi.fn(async () => ({ data: [orderResponse] })),
+  getForAdmin: vi.fn(),
+  advanceForAdmin: vi.fn(),
   list: vi.fn(async (_customerId, query) => ({
     data: [orderResponse],
     pagination: { ...query, total: 1 },
@@ -211,6 +213,25 @@ describe('Orders and mock payments HTTP API', () => {
         });
       });
     await customer.agent.get('/api/v1/orders/not-a-uuid').expect(404);
+  });
+
+  it('requires an ADMIN session to reach order customer summaries', async () => {
+    const listPath = '/api/v1/admin/orders';
+    const detailPath = `${listPath}/${orderId}`;
+    const guest = await bootstrap();
+    const customer = await login();
+    for (const [session, status] of [[guest, 401], [customer, 403]] as const) {
+      await session.agent.get(listPath).expect(status);
+      await session.agent.get(detailPath).expect(status);
+      await session.agent
+        .patch(detailPath)
+        .set('X-CSRF-Token', session.token)
+        .send({ status: 'IN_PROGRESS' })
+        .expect(status);
+    }
+    expect(orders.listForAdmin).not.toHaveBeenCalled();
+    expect(orders.getForAdmin).not.toHaveBeenCalled();
+    expect(orders.advanceForAdmin).not.toHaveBeenCalled();
   });
 
   it('transforms canonical pagination and rejects undocumented filters', async () => {

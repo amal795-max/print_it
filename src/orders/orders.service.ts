@@ -21,6 +21,11 @@ import { Notification } from '../notifications/notification.entity.js';
 import { orderStatusNotificationText } from '../notifications/order-status-notification.js';
 import { ProductVariant } from '../product-variants/product-variant.entity.js';
 import type { Quote } from '../quotes/quote.entity.js';
+import {
+  loadCustomerSummaries,
+  loadCustomerSummary,
+  type CustomerSummary,
+} from '../users/customer-summary.js';
 import type { AdminAdvanceOrderDto } from './dto/admin-advance-order.dto.js';
 import type { AdminOrdersPageDto } from './dto/admin-orders-page.dto.js';
 import type { CancelOrderDto } from './dto/cancel-order.dto.js';
@@ -76,12 +81,20 @@ export class OrdersService {
       skip: (page - 1) * limit,
       take: limit,
     });
+    const customers = await loadCustomerSummaries(
+      this.orderRepository.manager,
+      orders,
+    );
     return {
       data: orders.map((order) => {
         const items = [...(order.items ?? [])].sort((a, b) =>
           a.id.localeCompare(b.id),
         );
-        return toAdminOrderResponse(order, items);
+        return toAdminOrderResponse(
+          order,
+          items,
+          customers.get(order.customerId) ?? null,
+        );
       }),
       pagination: { page, limit, total },
     };
@@ -94,10 +107,14 @@ export class OrdersService {
       relations: { items: { review: true } },
     });
     if (!order) throw new NotFoundException('Order not found');
+    const customer = await loadCustomerSummary(
+      this.orderRepository.manager,
+      order.customerId,
+    );
     const items = [...(order.items ?? [])].sort((a, b) =>
       a.id.localeCompare(b.id),
     );
-    return toAdminOrderResponse(order, items);
+    return toAdminOrderResponse(order, items, customer);
   }
 
   async findByQuote(manager: EntityManager, quoteId: string) {
@@ -260,6 +277,7 @@ export class OrdersService {
         );
         const from = order.status;
         assertAdminOrderTransition(from, dto.status, allItemsInStock);
+        const customer = await loadCustomerSummary(manager, order.customerId);
 
         order.status = dto.status;
         order.updatedAt = new Date();
@@ -272,7 +290,7 @@ export class OrdersService {
           ...orderStatusNotificationText[dto.status],
         });
         return {
-          response: toAdminOrderResponse(saved, items),
+          response: toAdminOrderResponse(saved, items, customer),
           transition: { orderId: saved.id, from, to: dto.status },
         };
       });
@@ -576,9 +594,14 @@ export function toOrderResponse(order: Order, items: OrderItem[]) {
   };
 }
 
-export function toAdminOrderResponse(order: Order, items: OrderItem[]) {
+export function toAdminOrderResponse(
+  order: Order,
+  items: OrderItem[],
+  customer: CustomerSummary | null,
+) {
   return {
     ...toOrderResponse(order, items),
+    customer,
     items: items.map((item) => ({
       ...toOrderItemResponse(item),
       estimatedCost: item.estimatedCost,

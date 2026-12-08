@@ -2084,7 +2084,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CustomRequestList'
+                $ref: '#/components/schemas/AdminCustomRequestList'
         '400':
           description: Invalid request
           content:
@@ -2120,7 +2120,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CustomRequest'
+                $ref: '#/components/schemas/AdminCustomRequest'
         '401':
           description: Session missing or expired.
           content:
@@ -2167,7 +2167,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CustomRequest'
+                $ref: '#/components/schemas/AdminCustomRequest'
         '400':
           description: Invalid request
           content:
@@ -4253,19 +4253,57 @@ components:
             description: ADMIN ONLY; estimated INTERNAL cost of the entire line (quantity included). Snapshot, not
               charged to customer.
       description: ADMIN ONLY item with estimated cost snapshot.
+    AdminCustomerSummary:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: Customer contact details for an ADMIN. Null when the customer record is missing.
+      required: [id, fullName, email, phone]
+      properties:
+        id:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+    AdminCustomRequest:
+      allOf:
+        - $ref: '#/components/schemas/CustomRequest'
+        - type: object
+          required: [customer]
+          properties:
+            customer:
+              $ref: '#/components/schemas/AdminCustomerSummary'
+    AdminCustomRequestList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminCustomRequest'
+        pagination:
+          $ref: '#/components/schemas/CustomRequestList/properties/pagination'
     AdminOrder:
       allOf:
       - $ref: '#/components/schemas/Order'
       - type: object
         required:
         - items
+        - customer
         properties:
+          customer:
+            $ref: '#/components/schemas/AdminCustomerSummary'
           items:
             type: array
             minItems: 1
             items:
               $ref: '#/components/schemas/AdminOrderItem'
-      description: ADMIN ONLY order view with internal item cost estimates.
+      description: ADMIN ONLY order view with customer contact details and internal item cost estimates.
     AdminOrderList:
       type: object
       required:

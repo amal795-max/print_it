@@ -1,10 +1,11 @@
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
-import type { EntityManager, Repository } from 'typeorm';
+import { In, type EntityManager, type Repository } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
 import { CustomRequest } from '../custom-requests/custom-request.entity.js';
 import type { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { Quote } from '../quotes/quote.entity.js';
+import { User } from '../users/user.entity.js';
 import { OrderNotificationProducer } from './notifications/order-notification.producer.js';
 import { Notification } from '../notifications/notification.entity.js';
 import { OrderItem } from './order-item.entity.js';
@@ -19,6 +20,12 @@ const address = {
   latitude: 33.503,
   longitude: 36.25,
 };
+const contact = {
+  fullName: 'Order Customer',
+  email: 'order-customer@example.test',
+  phone: '+963912345670',
+};
+const customerSelect = { id: true, fullName: true, email: true, phone: true };
 
 function setup(
   shippingFee?: string,
@@ -110,9 +117,8 @@ describe('OrdersService', () => {
     const repository = { findAndCount } as unknown as Repository<Order>;
     const { service } = setup('20.13', repository);
 
-    await expect(
-      service.list(customerId, { page: 2, limit: 7 }),
-    ).resolves.toEqual({
+    const response = await service.list(customerId, { page: 2, limit: 7 });
+    expect(response).toEqual({
       data: [
         expect.objectContaining({
           id: order.id,
@@ -125,6 +131,7 @@ describe('OrdersService', () => {
       ],
       pagination: { page: 2, limit: 7, total: 1 },
     });
+    expect(response.data[0]).not.toHaveProperty('customer');
     expect(findAndCount).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { customerId },
@@ -459,21 +466,58 @@ describe('OrdersService', () => {
         }),
       ],
     });
-    const findAndCount = vi.fn().mockResolvedValue([[order], 1]);
-    const repository = { findAndCount } as unknown as Repository<Order>;
+    const customer = { id: order.customerId, ...contact };
+    const repeated = Object.assign(new Order(), order, { id: randomUUID() });
+    const missing = Object.assign(new Order(), order, {
+      id: randomUUID(),
+      customerId: randomUUID(),
+    });
+    const user = { ...customer, credentialVersion: 1, role: 'CUSTOMER' };
+    const find = vi.fn().mockResolvedValue([user]);
+    const findCustomer = vi
+      .fn()
+      .mockResolvedValueOnce(user)
+      .mockResolvedValue(null);
+    const findAndCount = vi
+      .fn()
+      .mockResolvedValueOnce([[order, repeated, missing], 3])
+      .mockResolvedValueOnce([[], 3]);
+    const repository = {
+      findAndCount,
+      findOne: vi.fn().mockResolvedValueOnce(order).mockResolvedValue(missing),
+      manager: { find, findOne: findCustomer },
+    } as unknown as Repository<Order>;
     const { service } = setup('20.00', repository);
 
-    await expect(
-      service.listForAdmin({ page: 1, limit: 20, status: 'CONFIRMED' }),
-    ).resolves.toMatchObject({
+    const page = await service.listForAdmin({
+      page: 1,
+      limit: 20,
+      status: 'CONFIRMED',
+    });
+    expect(page).toMatchObject({
       data: [
         expect.objectContaining({
           id: order.id,
+          customerId: customer.id,
+          shippingAddress: address,
           status: 'CONFIRMED',
           items: [expect.objectContaining({ estimatedCost: '80.00' })],
         }),
+        { id: repeated.id },
+        { id: missing.id, customerId: missing.customerId },
       ],
-      pagination: { page: 1, limit: 20, total: 1 },
+      pagination: { page: 1, limit: 20, total: 3 },
+    });
+    expect(page.data.map((row) => row.customer)).toEqual([
+      customer,
+      customer,
+      null,
+    ]);
+    await expect(service.getForAdmin(order.id)).resolves.toEqual(page.data[0]);
+    await expect(service.getForAdmin(missing.id)).resolves.toEqual(page.data[2]);
+    expect(findCustomer).toHaveBeenNthCalledWith(1, User, {
+      where: { id: customer.id },
+      select: customerSelect,
     });
     expect(findAndCount).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -482,6 +526,14 @@ describe('OrdersService', () => {
         relationLoadStrategy: 'query',
       }),
     );
+    await expect(service.listForAdmin({ page: 2, limit: 20 })).resolves.toEqual({
+      data: [],
+      pagination: { page: 2, limit: 20, total: 3 },
+    });
+    expect(find).toHaveBeenCalledExactlyOnceWith(User, {
+      where: { id: In([customer.id, missing.customerId]) },
+      select: customerSelect,
+    });
   });
 
   it('lets admin advance CONFIRMED to IN_PROGRESS', async () => {
@@ -513,8 +565,12 @@ describe('OrdersService', () => {
       estimatedProductionDays: null,
       review: null,
     });
+    const customer = { id: order.customerId, ...contact };
     const txManager = {
-      findOne: vi.fn().mockResolvedValue(order),
+      findOne: vi.fn((entity: unknown) => {
+        expect(committed).toBe(false);
+        return entity === Order ? order : { ...customer, isVerified: true };
+      }),
       find: vi.fn().mockResolvedValue([item]),
       save: vi.fn(async (_entity: unknown, values: object) => values),
       insert: vi.fn(() => {
@@ -536,12 +592,22 @@ describe('OrdersService', () => {
         expect(committed).toBe(true);
       });
 
-    await expect(
-      service.advanceForAdmin(order.id, { status: 'IN_PROGRESS' }),
-    ).resolves.toMatchObject({
+    const response = await service.advanceForAdmin(order.id, {
+      status: 'IN_PROGRESS',
+    });
+    expect(response).toMatchObject({
       id: order.id,
       status: 'IN_PROGRESS',
       items: [expect.objectContaining({ estimatedCost: '80.00' })],
+    });
+    expect(response.customer).toEqual(customer);
+    expect(txManager.findOne).toHaveBeenNthCalledWith(1, Order, {
+      where: { id: order.id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(txManager.findOne).toHaveBeenNthCalledWith(2, User, {
+      where: { id: customer.id },
+      select: customerSelect,
     });
     expect(enqueue).toHaveBeenCalledExactlyOnceWith({
       orderId: order.id,
@@ -600,7 +666,7 @@ describe('OrdersService', () => {
       review: null,
     });
     const txManager = {
-      findOne: vi.fn().mockResolvedValue(order),
+      findOne: vi.fn().mockResolvedValueOnce(order).mockResolvedValue(null),
       find: vi.fn().mockResolvedValue([item]),
       save: vi.fn(async (_entity: unknown, values: object) => values),
       insert: vi.fn(),
@@ -616,7 +682,7 @@ describe('OrdersService', () => {
 
     await expect(
       service.advanceForAdmin(order.id, { status: 'READY_FOR_DELIVERY' }),
-    ).resolves.toMatchObject({ status: 'READY_FOR_DELIVERY' });
+    ).resolves.toMatchObject({ status: 'READY_FOR_DELIVERY', customer: null });
   });
 
   it('rejects invalid admin status transitions', async () => {

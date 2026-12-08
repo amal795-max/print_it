@@ -16,6 +16,11 @@ import {
 } from 'typeorm';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
+import {
+  loadCustomerSummaries,
+  loadCustomerSummary,
+  type CustomerSummary,
+} from '../users/customer-summary.js';
 import { AttachmentStorage } from './attachment-storage.js';
 import {
   CustomRequest,
@@ -146,12 +151,26 @@ export class CustomRequestsService {
     return toCustomRequestResponse(saved);
   }
 
-  list(customerId: string, query: CustomRequestsPageDto) {
-    return this.listMatching({ customerId }, query);
+  async list(customerId: string, query: CustomRequestsPageDto) {
+    const { data, pagination } = await this.listMatching({ customerId }, query);
+    return { data: data.map(toCustomRequestResponse), pagination };
   }
 
-  listForAdmin({ status, ...query }: AdminCustomRequestsPageDto) {
-    return this.listMatching(status === undefined ? {} : { status }, query);
+  async listForAdmin({ status, ...query }: AdminCustomRequestsPageDto) {
+    const { data, pagination } = await this.listMatching(
+      status === undefined ? {} : { status },
+      query,
+    );
+    const customers = await loadCustomerSummaries(this.dataSource.manager, data);
+    return {
+      data: data.map((request) =>
+        toAdminCustomRequestResponse(
+          request,
+          customers.get(request.customerId) ?? null,
+        ),
+      ),
+      pagination,
+    };
   }
 
   private async listMatching(
@@ -170,20 +189,25 @@ export class CustomRequestsService {
       this.requests.countBy(where),
     ]);
     return {
-      data: requests.map(toCustomRequestResponse),
+      data: requests,
       pagination: { page, limit, total },
     };
   }
 
-  get(customerId: string, id: string) {
-    return this.getResponse({ customerId, id });
+  async get(customerId: string, id: string) {
+    return toCustomRequestResponse(await this.findRequest({ customerId, id }));
   }
 
-  getForAdmin(id: string) {
-    return this.getResponse({ id });
+  async getForAdmin(id: string) {
+    const request = await this.findRequest({ id });
+    const customer = await loadCustomerSummary(
+      this.dataSource.manager,
+      request.customerId,
+    );
+    return toAdminCustomRequestResponse(request, customer);
   }
 
-  private async getResponse(
+  private async findRequest(
     where: FindOptionsWhere<CustomRequest>,
     requests = this.requests,
   ) {
@@ -192,7 +216,7 @@ export class CustomRequestsService {
       where,
     });
     if (!request) throw new NotFoundException('Custom request not found');
-    return toCustomRequestResponse(request);
+    return request;
   }
 
   async review(id: string, input: AdminReviewCustomRequestDto) {
@@ -208,6 +232,7 @@ export class CustomRequestsService {
       const request = await this.lockRequest(manager, { id });
       if (request.status !== reviewSourceStatus[status])
         throw invalidTransition();
+      const customer = await loadCustomerSummary(manager, request.customerId);
 
       await manager.update(CustomRequest, id, {
         status,
@@ -215,7 +240,11 @@ export class CustomRequestsService {
         rejectionReason,
         updatedAt: new Date(),
       });
-      return this.getResponse({ id }, manager.getRepository(CustomRequest));
+      const updated = await this.findRequest(
+        { id },
+        manager.getRepository(CustomRequest),
+      );
+      return toAdminCustomRequestResponse(updated, customer);
     });
   }
 
@@ -236,7 +265,7 @@ export class CustomRequestsService {
     const storedPhotos: StoredPhoto[] = [];
     let removed: RequestAttachment[] = [];
     let awaitingCommit = false;
-    let response: Awaited<ReturnType<CustomRequestsService['getResponse']>>;
+    let response: ReturnType<typeof toCustomRequestResponse>;
     try {
       response = await this.dataSource.transaction(async (manager) => {
         const request = await this.lockRequest(manager, where);
@@ -281,10 +310,11 @@ export class CustomRequestsService {
           status: 'SUBMITTED',
           updatedAt: new Date(),
         });
-        const result = await this.getResponse(
+        const updated = await this.findRequest(
           where,
           manager.getRepository(CustomRequest),
         );
+        const result = toCustomRequestResponse(updated);
         awaitingCommit = true;
         return result;
       });
@@ -405,4 +435,11 @@ function toCustomRequestResponse(request: CustomRequest) {
     createdAt: request.createdAt.toISOString(),
     updatedAt: request.updatedAt.toISOString(),
   };
+}
+
+function toAdminCustomRequestResponse(
+  request: CustomRequest,
+  customer: CustomerSummary | null,
+) {
+  return { ...toCustomRequestResponse(request), customer };
 }

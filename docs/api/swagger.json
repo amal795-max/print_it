@@ -2144,9 +2144,13 @@
           {
             "type": "object",
             "required": [
-              "items"
+              "items",
+              "customer"
             ],
             "properties": {
+              "customer": {
+                "$ref": "#/components/schemas/AdminCustomerSummary"
+              },
               "items": {
                 "type": "array",
                 "minItems": 1,
@@ -2418,6 +2422,70 @@
           "updatedCount": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "AdminCustomerSummary": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": false,
+        "description": "Customer contact details for an ADMIN. Null when the customer record is missing.",
+        "required": [
+          "id",
+          "fullName",
+          "email",
+          "phone"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminCustomRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CustomRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "customer"
+            ],
+            "properties": {
+              "customer": {
+                "$ref": "#/components/schemas/AdminCustomerSummary"
+              }
+            }
+          }
+        ]
+      },
+      "AdminCustomRequestList": {
+        "type": "object",
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminCustomRequest"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/CustomRequestList/properties/pagination"
           }
         }
       }
@@ -5334,7 +5402,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CustomRequestList"
+                  "$ref": "#/components/schemas/AdminCustomRequestList"
                 }
               }
             }
@@ -5405,7 +5473,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CustomRequest"
+                  "$ref": "#/components/schemas/AdminCustomRequest"
                 }
               }
             }
@@ -5474,7 +5542,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CustomRequest"
+                  "$ref": "#/components/schemas/AdminCustomRequest"
                 }
               }
             }
