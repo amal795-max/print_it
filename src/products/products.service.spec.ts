@@ -183,7 +183,13 @@ describe('ProductsService', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(winningDraft);
     productRepository.insert.mockRejectedValueOnce(
-      new QueryFailedError('INSERT', [], { code: '23505' }),
+      new QueryFailedError(
+        'INSERT',
+        [],
+        Object.assign(new Error('Unique constraint violation'), {
+          code: '23505',
+        }),
+      ),
     );
     await expect(
       service.create({ categoryId, description, title }, id),
