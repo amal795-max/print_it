@@ -13,6 +13,7 @@ import { configureHttp } from '../http.config.js';
 import { PaymentAttemptsController } from '../payments/payment-attempts.controller.js';
 import { PaymentAttemptsService } from '../payments/payment-attempts.service.js';
 import { UsersService } from '../users/users.service.js';
+import { AdminOrdersController } from './admin-orders.controller.js';
 import { OrdersController } from './orders.controller.js';
 import { OrdersService } from './orders.service.js';
 
@@ -63,6 +64,9 @@ const attemptResponse = {
   createdAt: new Date('2026-01-01T00:01:00.000Z'),
 };
 const orders = {
+  listForAdmin: vi.fn(),
+  getForAdmin: vi.fn(),
+  advanceForAdmin: vi.fn(),
   list: vi.fn(async (_customerId, query) => ({
     data: [orderResponse],
     pagination: { ...query, total: 1 },
@@ -109,7 +113,11 @@ describe('Orders and mock payments HTTP API', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [TestDatabaseModule, AuthenticationModule],
-      controllers: [OrdersController, PaymentAttemptsController],
+      controllers: [
+        OrdersController,
+        AdminOrdersController,
+        PaymentAttemptsController,
+      ],
       providers: [
         { provide: OrdersService, useValue: orders },
         { provide: PaymentAttemptsService, useValue: payments },
@@ -196,6 +204,25 @@ describe('Orders and mock payments HTTP API', () => {
         });
       });
     await customer.agent.get('/api/v1/orders/not-a-uuid').expect(404);
+  });
+
+  it('requires an ADMIN session to reach order customer summaries', async () => {
+    const listPath = '/api/v1/admin/orders';
+    const detailPath = `${listPath}/${orderId}`;
+    const guest = await bootstrap();
+    const customer = await login();
+    for (const [session, status] of [[guest, 401], [customer, 403]] as const) {
+      await session.agent.get(listPath).expect(status);
+      await session.agent.get(detailPath).expect(status);
+      await session.agent
+        .patch(detailPath)
+        .set('X-CSRF-Token', session.token)
+        .send({ status: 'IN_PROGRESS' })
+        .expect(status);
+    }
+    expect(orders.listForAdmin).not.toHaveBeenCalled();
+    expect(orders.getForAdmin).not.toHaveBeenCalled();
+    expect(orders.advanceForAdmin).not.toHaveBeenCalled();
   });
 
   it('transforms canonical pagination and rejects undocumented filters', async () => {

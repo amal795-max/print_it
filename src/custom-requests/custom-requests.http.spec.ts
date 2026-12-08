@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import request from 'supertest';
 import {
   DataSource,
+  In,
   type FindManyOptions,
   type FindOneOptions,
   type FindOperator,
@@ -20,6 +21,7 @@ import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../config/session.config.js';
 import { configureHttp } from '../http.config.js';
 import { Quote } from '../quotes/quote.entity.js';
+import { User } from '../users/user.entity.js';
 import { UsersService } from '../users/users.service.js';
 import {
   AttachmentStorage,
@@ -40,17 +42,23 @@ const csrfPath = '/api/v1/auth/csrf-token';
 const createdAt = new Date('2026-01-01T00:00:00.000Z');
 const owner = {
   id: randomUUID(),
+  fullName: 'Request Owner',
   email: 'owner@example.com',
+  phone: '+963912345670',
   role: UserRole.CUSTOMER,
 };
 const other = {
   id: randomUUID(),
+  fullName: 'Second Customer',
   email: 'other@example.com',
+  phone: '+963912345671',
   role: UserRole.CUSTOMER,
 };
 const admin = {
   id: randomUUID(),
+  fullName: 'Request Admin',
   email: 'admin@example.com',
+  phone: '+963912345672',
   role: UserRole.ADMIN,
 };
 const fields = {
@@ -61,6 +69,25 @@ const fields = {
 };
 
 const storedRequests = new Map<string, CustomRequest>();
+const customerSelect = { id: true, fullName: true, email: true, phone: true };
+const users = [owner, other].map((user) => ({ ...user, credentialVersion: 1 }));
+const findCustomers = vi.fn(
+  async (
+    _entity: typeof User,
+    options: { where: { id: FindOperator<string[]> } },
+  ) =>
+    users.filter(({ id }) => options.where.id.value.includes(id)),
+);
+const findCustomer = vi.fn(
+  async (_entity: typeof User, options: { where: { id: string } }) =>
+    users.find(({ id }) => id === options.where.id) ?? null,
+);
+const findCustomerInTransaction = vi.fn(
+  async (options: FindOneOptions<CustomRequest>) => {
+    const id = !Array.isArray(options.where) && options.where?.id;
+    return users.find((user) => user.id === id) ?? null;
+  },
+);
 function matches(
   row: CustomRequest,
   where?: FindOneOptions<CustomRequest>['where'],
@@ -131,6 +158,7 @@ let transactionTail = Promise.resolve();
 const dataSource = {
   options: { type: 'postgres' },
   entityMetadatas: [],
+  manager: { find: findCustomers, findOne: findCustomer },
   getRepository(entity: unknown) {
     if (entity === CustomRequest) return requestRepository;
     if (entity === RequestAttachment) return attachmentRepository;
@@ -169,9 +197,12 @@ const dataSource = {
           return input;
         },
         findOne: async (
-          _entity: typeof CustomRequest,
+          entity: typeof CustomRequest | typeof User,
           options: FindOneOptions<CustomRequest>,
-        ) => lockRequest(rows, options),
+        ) =>
+          entity === User
+            ? findCustomerInTransaction(options)
+            : lockRequest(rows, options),
         findBy: async (
           _entity: typeof RequestAttachment,
           where: { requestId: string },
@@ -700,9 +731,17 @@ describe('Custom Requests HTTP API', () => {
     const second = (
       await withPng(upload(foreign.agent, foreign.token)).expect(201)
     ).body;
-    await review(administrator, second.id, { status: 'UNDER_REVIEW' }).expect(
-      200,
-    );
+    const { body: reviewed } = await review(administrator, second.id, {
+      status: 'UNDER_REVIEW',
+    }).expect(200);
+    const { id, fullName, email, phone } = other;
+    const secondCustomer = { id, fullName, email, phone };
+    expect(reviewed.customer).toEqual(secondCustomer);
+    expect(findCustomerInTransaction).toHaveBeenCalledExactlyOnceWith({
+      where: { id: other.id },
+      select: customerSelect,
+    });
+    expect(findCustomer).not.toHaveBeenCalled();
     const newest = storedRequests.get(second.id)!;
     newest.createdAt = new Date('2026-03-01T00:00:00Z');
     newest.preferredMaterial = 'Use nylon if available';
@@ -712,17 +751,31 @@ describe('Custom Requests HTTP API', () => {
       updatedAt: newest.updatedAt.toISOString(),
       preferredMaterial: newest.preferredMaterial,
       status: 'UNDER_REVIEW',
+      customer: secondCustomer,
+    };
+    const firstAdminResponse = {
+      ...first,
+      customer: {
+        id: owner.id,
+        fullName: owner.fullName,
+        email: owner.email,
+        phone: owner.phone,
+      },
     };
 
     await administrator.agent
       .get(adminBase)
       .expect('Cache-Control', 'private, no-store')
       .expect(200, {
-        data: [expected, first],
+        data: [expected, firstAdminResponse],
         pagination: { page: 1, limit: 20, total: 2 },
       });
+    expect(findCustomers).toHaveBeenCalledExactlyOnceWith(User, {
+      where: { id: In([other.id, owner.id]) },
+      select: customerSelect,
+    });
     await administrator.agent.get(`${adminBase}?page=2&limit=1`).expect(200, {
-      data: [first],
+      data: [firstAdminResponse],
       pagination: { page: 2, limit: 1, total: 2 },
     });
     await administrator.agent
@@ -735,6 +788,7 @@ describe('Custom Requests HTTP API', () => {
       data: [],
       pagination: { page: 1, limit: 20, total: 0 },
     });
+    expect(findCustomers).toHaveBeenCalledTimes(3);
     for (const query of [
       'status=DRAFT',
       'status=SUBMITTED&status=QUOTED',
@@ -746,11 +800,41 @@ describe('Custom Requests HTTP API', () => {
     await administrator.agent
       .get(`${adminBase}/${second.id}`)
       .expect(200, expected);
+    expect(findCustomer).toHaveBeenCalledExactlyOnceWith(User, {
+      where: { id: other.id },
+      select: customerSelect,
+    });
     await administrator.agent
       .get(expected.attachments[0].contentUrl)
       .expect(200);
     await administrator.agent.get(`${adminBase}/${randomUUID()}`).expect(404);
     await administrator.agent.get(`${adminBase}/invalid`).expect(404);
+
+    const missingCustomerId = randomUUID();
+    newest.customerId = missingCustomerId;
+    const missing = {
+      ...expected,
+      customerId: missingCustomerId,
+      customer: null,
+    };
+    await administrator.agent
+      .get(`${adminBase}/${second.id}`)
+      .expect(200, missing);
+    await administrator.agent
+      .get(`${adminBase}?status=UNDER_REVIEW`)
+      .expect(200, {
+        data: [missing],
+        pagination: { page: 1, limit: 20, total: 1 },
+      });
+    const { body: rejected } = await review(administrator, second.id, {
+      status: 'REJECTED',
+      rejectionReason: 'Part unavailable.',
+    }).expect(200);
+    expect(rejected).toMatchObject({
+      customerId: missingCustomerId,
+      customer: null,
+      status: 'REJECTED',
+    });
   });
 
   it('enforces verified roles, session-bound CSRF, and resubmission ownership', async () => {
@@ -777,6 +861,9 @@ describe('Custom Requests HTTP API', () => {
     await customer.agent.get(adminBase).expect(403);
     await customer.agent.get(`${adminBase}/${id}`).expect(403);
     await review(customer, id, { status: 'UNDER_REVIEW' }).expect(403);
+    expect(findCustomers).not.toHaveBeenCalled();
+    expect(findCustomer).not.toHaveBeenCalled();
+    expect(findCustomerInTransaction).not.toHaveBeenCalled();
 
     const csrfRejected = expect.objectContaining({
       code: 'CSRF_TOKEN_INVALID',
@@ -803,6 +890,7 @@ describe('Custom Requests HTTP API', () => {
       .expect(200)
       .expect(({ body }) => {
         expect(body.status).toBe('NEEDS_INFO');
+        expect(body).not.toHaveProperty('customer');
       });
   });
 
