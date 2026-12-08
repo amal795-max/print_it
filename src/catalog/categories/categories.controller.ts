@@ -10,7 +10,6 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiCookieAuth,
@@ -18,9 +17,8 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
-import { AuthGuard } from '../../authentication/guards/auth.guard.js';
+import { Public } from '../../authentication/public.decorator.js';
 import { Roles } from '../../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../../authentication/roles/roles.guard.js';
 import { UserRole } from '../../authentication/roles/user-role.enum.js';
 import { CategoriesService } from './categories.service.js';
 import {
@@ -45,7 +43,6 @@ export class CategoriesController {
   @Post()
   @ApiCookieAuth('SessionCookie')
   @ApiSecurity('CsrfToken')
-  @UseGuards(AuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a product category (ADMIN)' })
@@ -54,6 +51,7 @@ export class CategoriesController {
   }
 
   @Get()
+  @Public()
   @ApiOperation({ summary: 'List active categories' })
   async findAll() {
     const categories = await this.categoriesService.findAll(true);
@@ -61,6 +59,7 @@ export class CategoriesController {
   }
 
   @Get(':id')
+  @Public()
   @ApiOperation({ summary: 'Get a category by id' })
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.categoriesService.findOne(id);
@@ -69,7 +68,6 @@ export class CategoriesController {
   @Patch(':id')
   @ApiCookieAuth('SessionCookie')
   @ApiSecurity('CsrfToken')
-  @UseGuards(AuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Update a category (ADMIN)' })
   update(
@@ -82,7 +80,6 @@ export class CategoriesController {
   @Delete(':id')
   @ApiCookieAuth('SessionCookie')
   @ApiSecurity('CsrfToken')
-  @UseGuards(AuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a category (ADMIN)' })
@@ -94,7 +91,6 @@ export class CategoriesController {
 @ApiTags('Admin - Catalog')
 @ApiCookieAuth('SessionCookie')
 @Controller('admin/categories')
-@UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
 export class AdminCategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}

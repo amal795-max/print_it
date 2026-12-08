@@ -8,7 +8,6 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiCookieAuth,
@@ -16,9 +15,7 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
-import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CreateProductVariantDto } from './dto/create-product-variant.dto.js';
 import { UpdateProductVariantDto } from './dto/update-product-variant.dto.js';
@@ -27,7 +24,6 @@ import { ProductVariantsService } from './product-variants.service.js';
 @ApiTags('Admin - Catalog')
 @ApiCookieAuth('SessionCookie')
 @ApiSecurity('CsrfToken')
-@UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
 @Controller('admin')
 export class ProductVariantsController {

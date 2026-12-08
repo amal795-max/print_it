@@ -9,10 +9,8 @@ import {
   Patch,
   Query,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { NotificationsPageQueryDto } from './notifications.dto.js';
 import { NotificationsService } from './notifications.service.js';
@@ -43,7 +41,6 @@ function rejectBody(request: Request): void {
 }
 
 @Controller('notifications')
-@UseGuards(AuthGuard)
 export class NotificationsController {
   constructor(private readonly notifications: NotificationsService) {}
 

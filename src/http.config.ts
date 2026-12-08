@@ -20,7 +20,6 @@ import {
   ResetPasswordDto,
   UpdateProfileDto,
 } from './authentication/dto/account.dto.js';
-import { CsrfGuard } from './authentication/guards/csrf.guard.js';
 import { GlobalExceptionFilter } from './common/global.exception.filter.js';
 import { LoggingInterceptor } from './common/interceptor/logging.interceptor.js';
 
@@ -143,7 +142,6 @@ export async function configureHttp(
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalInterceptors(new LoggingInterceptor());
-  app.useGlobalGuards(new CsrfGuard());
   app.useGlobalPipes(
     new HttpValidationPipe({
       whitelist: true,

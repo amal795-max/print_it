@@ -1,5 +1,5 @@
 import { MailerService } from '@nestjs-modules/mailer';
-import type { INestApplication } from '@nestjs/common';
+import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
@@ -20,10 +20,13 @@ import { parse } from 'yaml';
 import { AccountController } from './authentication/account.controller.js';
 import { AccountPasswordsService } from './authentication/account-passwords.service.js';
 import { AdminController } from './authentication/admin.controller.js';
+import { sessionGuardProviders } from './authentication/guards/session-guard.providers.js';
 import { AuthenticationController } from './authentication/authentication.controller.js';
 import { AuthenticationService } from './authentication/authentication.service.js';
 import { OtpMailDeliveryService } from './authentication/otp/otp-mail-delivery.service.js';
 import { OtpService } from './authentication/otp/otp.service.js';
+import { Public } from './authentication/public.decorator.js';
+import { Roles } from './authentication/roles/roles.decorator.js';
 import { UserRole } from './authentication/roles/user-role.enum.js';
 import { SessionIdentityService } from './authentication/session-identity.service.js';
 import { createSessionMiddleware } from './config/session.config.js';
@@ -50,6 +53,7 @@ const publicUser = {
 
 const users = {
   create: vi.fn(),
+  findAll: vi.fn(),
   issueOtpAfterDelivery: vi.fn(),
   findByEmail: vi.fn(),
   findByEmailWithOtp: vi.fn(),
@@ -80,6 +84,24 @@ function expectCsrfRejected(body: unknown) {
   });
 }
 const csrfPath = '/api/v1/auth/csrf-token';
+
+@Controller('session-policy-probe')
+class SessionPolicyProbeController {
+  @Get()
+  read() {
+    return { ok: true };
+  }
+}
+
+@Controller('role-policy-probe')
+@Roles(UserRole.ADMIN)
+class RolePolicyProbeController {
+  @Get()
+  @Public()
+  read() {
+    return { ok: true };
+  }
+}
 
 describe('HTTP API v1 Auth', () => {
   let app: INestApplication;
@@ -129,6 +151,8 @@ describe('HTTP API v1 Auth', () => {
         AuthenticationController,
         AccountController,
         AdminController,
+        SessionPolicyProbeController,
+        RolePolicyProbeController,
       ],
       providers: [
         AuthenticationService,
@@ -143,6 +167,7 @@ describe('HTTP API v1 Auth', () => {
         { provide: UsersService, useValue: users },
         { provide: MailerService, useValue: { sendMail } },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
+        ...sessionGuardProviders,
       ],
     }).compile();
 
@@ -170,6 +195,52 @@ describe('HTTP API v1 Auth', () => {
   async function bootstrap(agent: ReturnType<typeof request.agent>) {
     return agent.get(csrfPath).set('Origin', frontend).expect(200);
   }
+
+  it('requires a current verified session on a route with no policy metadata', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const path = '/api/v1/session-policy-probe';
+    const { body: { csrfToken } } = await bootstrap(agent);
+    await agent.get(path).expect(401);
+    await agent
+      .post('/api/v1/auth/login')
+      .set('X-CSRF-Token', csrfToken)
+      .send({ email: registration.email, password: registration.password })
+      .expect(200);
+    await agent.get(path).expect(200, { ok: true });
+
+    users.findById.mockResolvedValue({ ...publicUser, credentialVersion: 1 });
+    await agent.get(path).expect(403);
+    users.findById.mockResolvedValue({
+      ...publicUser,
+      isVerified: true,
+      credentialVersion: 2,
+    });
+    await agent.get(path).expect(401);
+  });
+
+  it('rejects a public handler that inherits an admin role even for an authenticated admin', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const path = '/api/v1/role-policy-probe';
+    await agent.get(path).expect(403);
+
+    const admin = {
+      ...publicUser,
+      role: UserRole.ADMIN,
+      isVerified: true,
+      credentialVersion: 1,
+    };
+    users.findByEmailWithPassword.mockResolvedValue(admin);
+    users.findById.mockResolvedValue(admin);
+    users.findAll.mockResolvedValue([admin]);
+    const { body: { csrfToken } } = await bootstrap(agent);
+    await agent
+      .post('/api/v1/auth/login')
+      .set('X-CSRF-Token', csrfToken)
+      .send({ email: registration.email, password: registration.password })
+      .expect(200);
+    await agent.get('/api/v1/admin/users').expect(200);
+    await agent.get(path).expect(403);
+  });
 
   it('serves credentialed CORS preflight without issuing a session and persists the bootstrap token', async () => {
     const agent = request.agent(app.getHttpServer());

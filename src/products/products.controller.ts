@@ -11,7 +11,6 @@ import {
   Patch,
   Post,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiCookieAuth,
@@ -19,9 +18,7 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
-import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { AdminProductsPageDto } from './dto/admin-products-page.dto.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
@@ -33,7 +30,6 @@ import { ProductsService } from './products.service.js';
 @ApiTags('Admin - Catalog')
 @ApiCookieAuth('SessionCookie')
 @Controller('admin/products')
-@UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}

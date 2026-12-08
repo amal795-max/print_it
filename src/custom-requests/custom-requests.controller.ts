@@ -19,9 +19,7 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiOperation } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
@@ -82,7 +80,6 @@ function photoUpload(fieldLimit: number) {
 }
 
 @Controller('custom-requests')
-@UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.CUSTOMER)
 export class CustomRequestsController {
   constructor(private readonly requests: CustomRequestsService) {}

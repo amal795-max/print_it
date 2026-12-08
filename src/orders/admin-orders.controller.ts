@@ -8,11 +8,8 @@ import {
   ParseUUIDPipe,
   Patch,
   Query,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { AdminAdvanceOrderDto } from './dto/admin-advance-order.dto.js';
 import { AdminOrdersPageDto } from './dto/admin-orders-page.dto.js';
@@ -23,7 +20,6 @@ const orderIdPipe = new ParseUUIDPipe({
 });
 
 @Controller('admin/orders')
-@UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
 export class AdminOrdersController {
   constructor(private readonly orders: OrdersService) {}

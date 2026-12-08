@@ -23,9 +23,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { UploadProductImageDto } from './dto/upload-product-image.dto.js';
 import type { UploadedProductImage } from './product-image-file.js';
@@ -49,7 +47,6 @@ class MultipartFormGuard implements CanActivate {
 @ApiTags('Admin - Catalog')
 @ApiCookieAuth('SessionCookie')
 @ApiSecurity('CsrfToken')
-@UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
 @Controller('admin/products')
 export class ProductImagesController {

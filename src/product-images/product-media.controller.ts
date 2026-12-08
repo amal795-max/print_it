@@ -7,6 +7,7 @@ import {
   VERSION_NEUTRAL,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { Public } from '../authentication/public.decorator.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { SessionIdentityService } from '../authentication/session-identity.service.js';
 import { storedFileResponse } from '../storage/stored-file-response.js';
@@ -20,6 +21,7 @@ export class ProductMediaController {
   ) {}
 
   @Get(':key')
+  @Public()
   @Header('Cache-Control', 'private, no-store')
   @Header('Cross-Origin-Resource-Policy', 'cross-origin')
   @Header('X-Content-Type-Options', 'nosniff')

@@ -7,11 +7,8 @@ import {
   Param,
   Patch,
   ParseUUIDPipe,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
@@ -23,7 +20,6 @@ const quoteIdPipe = new ParseUUIDPipe({
 });
 
 @Controller('quotes')
-@UseGuards(AuthGuard)
 export class QuotesController {
   constructor(private readonly quotes: QuotesService) {}
 
@@ -34,7 +30,6 @@ export class QuotesController {
   }
 
   @Get(':id/shipping-preview')
-  @UseGuards(RolesGuard)
   @Roles(UserRole.CUSTOMER)
   @Header('Cache-Control', 'private, no-store')
   previewShipping(
@@ -45,7 +40,6 @@ export class QuotesController {
   }
 
   @Patch(':id')
-  @UseGuards(RolesGuard)
   @Roles(UserRole.CUSTOMER)
   @Header('Cache-Control', 'private, no-store')
   decide(

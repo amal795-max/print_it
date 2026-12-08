@@ -8,7 +8,6 @@ import {
   Post,
   Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -21,7 +20,7 @@ import {
   ResetPasswordDto,
   UpdateProfileDto,
 } from './dto/account.dto.js';
-import { AuthGuard } from './guards/auth.guard.js';
+import { Public } from './public.decorator.js';
 import { clearSessionCookie } from './session-cookie.js';
 
 @ApiTags('Auth')
@@ -35,7 +34,6 @@ export class AccountController {
   ) {}
 
   @Patch('me')
-  @UseGuards(AuthGuard)
   updateProfile(
     @CurrentUser('id') userId: string,
     @Body() dto: UpdateProfileDto,
@@ -45,7 +43,6 @@ export class AccountController {
   }
 
   @Post('change-password')
-  @UseGuards(AuthGuard)
   @HttpCode(HttpStatus.OK)
   async changePassword(
     @CurrentUser('id') userId: string,
@@ -64,6 +61,7 @@ export class AccountController {
   }
 
   @Post('forgot-password')
+  @Public()
   @HttpCode(HttpStatus.ACCEPTED)
   async forgotPassword(
     @Body() dto: ForgotPasswordDto,
@@ -77,6 +75,7 @@ export class AccountController {
   }
 
   @Post('reset-password')
+  @Public()
   @HttpCode(HttpStatus.OK)
   async resetPassword(
     @Body() dto: ResetPasswordDto,

@@ -10,12 +10,9 @@ import {
   ParseUUIDPipe,
   Post,
   Res,
-  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { AuthGuard } from '../authentication/guards/auth.guard.js';
 import { Roles } from '../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { MockPaymentDto } from './dto/mock-payment.dto.js';
@@ -26,7 +23,6 @@ const orderIdPipe = new ParseUUIDPipe({
 });
 
 @Controller('orders/:id/payment-attempts')
-@UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.CUSTOMER)
 export class PaymentAttemptsController {
   constructor(private readonly payments: PaymentAttemptsService) {}
