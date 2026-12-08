@@ -10,12 +10,9 @@ import {
   ParseUUIDPipe,
   Put,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { AuthGuard } from '../../authentication/guards/auth.guard.js';
 import { Roles } from '../../authentication/roles/roles.decorator.js';
-import { RolesGuard } from '../../authentication/roles/roles.guard.js';
 import { UserRole } from '../../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { FavoritesService } from './favorites.service.js';
@@ -68,7 +65,6 @@ function rejectWriteInput(request: Request) {
 }
 
 @Controller('favorites')
-@UseGuards(AuthGuard, RolesGuard)
 @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
 export class FavoritesController {
   constructor(private readonly favorites: FavoritesService) {}

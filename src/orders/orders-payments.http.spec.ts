@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AuthenticationModule } from '../authentication/authentication.module.js';
+import { sessionGuardProviders } from '../authentication/guards/session-guard.providers.js';
 import { OtpService } from '../authentication/otp/otp.service.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { createSessionMiddleware } from '../config/session.config.js';
@@ -64,7 +65,7 @@ const attemptResponse = {
   createdAt: new Date('2026-01-01T00:01:00.000Z'),
 };
 const orders = {
-  listForAdmin: vi.fn(),
+  listForAdmin: vi.fn(async () => ({ data: [orderResponse] })),
   getForAdmin: vi.fn(),
   advanceForAdmin: vi.fn(),
   list: vi.fn(async (_customerId, query) => ({
@@ -114,11 +115,12 @@ describe('Orders and mock payments HTTP API', () => {
     const module = await Test.createTestingModule({
       imports: [TestDatabaseModule, AuthenticationModule],
       controllers: [
-        OrdersController,
         AdminOrdersController,
+        OrdersController,
         PaymentAttemptsController,
       ],
       providers: [
+        ...sessionGuardProviders,
         { provide: OrdersService, useValue: orders },
         { provide: PaymentAttemptsService, useValue: payments },
       ],
@@ -183,6 +185,13 @@ describe('Orders and mock payments HTTP API', () => {
       .expect(actor.isVerified ? 200 : 403);
     return actor.isVerified ? bootstrap(session.agent) : session;
   }
+
+  it('requires an administrator session on the admin orders controller', async () => {
+    const path = '/api/v1/admin/orders';
+    await request(app.getHttpServer()).get(path).expect(401);
+    await (await login()).agent.get(path).expect(403);
+    await (await login(admin)).agent.get(path).expect(200);
+  });
 
   it('requires a verified CUSTOMER for order reads and isolates invalid identifiers', async () => {
     const path = `/api/v1/orders/${orderId}`;

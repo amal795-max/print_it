@@ -6,10 +6,8 @@ import { AccountPasswordsService } from './account-passwords.service.js';
 import { AdminController } from './admin.controller.js';
 import { AuthenticationController } from './authentication.controller.js';
 import { AuthenticationService } from './authentication.service.js';
-import { AuthGuard } from './guards/auth.guard.js';
 import { OtpMailDeliveryService } from './otp/otp-mail-delivery.service.js';
 import { OtpService } from './otp/otp.service.js';
-import { RolesGuard } from './roles/roles.guard.js';
 import { SessionIdentityService } from './session-identity.service.js';
 
 @Module({
@@ -21,15 +19,7 @@ import { SessionIdentityService } from './session-identity.service.js';
     SessionIdentityService,
     OtpService,
     OtpMailDeliveryService,
-    AuthGuard,
-    RolesGuard,
   ],
-  exports: [
-    AuthenticationService,
-    UsersModule,
-    AuthGuard,
-    RolesGuard,
-    SessionIdentityService,
-  ],
+  exports: [AuthenticationService, UsersModule, SessionIdentityService],
 })
 export class AuthenticationModule {}

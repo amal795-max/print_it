@@ -8,7 +8,6 @@ import {
   Post,
   Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiCookieAuth,
@@ -26,7 +25,7 @@ import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
-import { AuthGuard } from './guards/auth.guard.js';
+import { Public } from './public.decorator.js';
 import { clearSessionCookie } from './session-cookie.js';
 
 @ApiTags('Auth')
@@ -35,6 +34,7 @@ export class AuthenticationController {
   constructor(private readonly authenticationService: AuthenticationService) {}
 
   @Get('csrf-token')
+  @Public()
   @ApiOperation({ summary: 'Bootstrap a CSRF token for the current session' })
   @Header('Cache-Control', 'no-store')
   async csrfToken(@Req() request: Request): Promise<{ csrfToken: string }> {
@@ -50,6 +50,7 @@ export class AuthenticationController {
   }
 
   @Post('register')
+  @Public()
   @ApiSecurity('CsrfToken')
   @ApiOperation({ summary: 'Register a new customer account' })
   @Throttle({ default: { limit: 5, ttl: 60000 } })
@@ -59,6 +60,7 @@ export class AuthenticationController {
   }
 
   @Post('verify-otp')
+  @Public()
   @ApiSecurity('CsrfToken')
   @ApiOperation({ summary: 'Verify email using one-time OTP' })
   @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -68,6 +70,7 @@ export class AuthenticationController {
   }
 
   @Post('resend-otp')
+  @Public()
   @ApiSecurity('CsrfToken')
   @ApiOperation({ summary: 'Resend email activation OTP' })
   @Throttle({ default: { limit: 3, ttl: 60000 } })
@@ -77,6 +80,7 @@ export class AuthenticationController {
   }
 
   @Post('login')
+  @Public()
   @ApiSecurity('CsrfToken')
   @ApiOperation({ summary: 'Authenticate and create a session cookie' })
   @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -89,7 +93,6 @@ export class AuthenticationController {
   @ApiCookieAuth('SessionCookie')
   @ApiSecurity('CsrfToken')
   @ApiOperation({ summary: 'End the current session' })
-  @UseGuards(AuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
     @Req() request: Request,
@@ -103,7 +106,6 @@ export class AuthenticationController {
   @Get('me')
   @ApiCookieAuth('SessionCookie')
   @ApiOperation({ summary: 'Retrieve the current user and permissions' })
-  @UseGuards(AuthGuard)
   me(@CurrentUser() user: SessionUser) {
     return this.authenticationService.me(user);
   }

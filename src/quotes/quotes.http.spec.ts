@@ -4,6 +4,8 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { AuthenticationModule } from '../authentication/authentication.module.js';
+import { sessionGuardProviders } from '../authentication/guards/session-guard.providers.js';
 import { DataSource } from 'typeorm';
 import { OtpService } from '../authentication/otp/otp.service.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
@@ -173,7 +175,8 @@ describe('Quotes HTTP API', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      imports: [TestDatabaseModule, QuotesModule],
+      imports: [TestDatabaseModule, AuthenticationModule, QuotesModule],
+      providers: sessionGuardProviders,
     })
       .overrideProvider(UsersService)
       .useValue({

@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import request from 'supertest';
+import { AuthenticationModule } from '../authentication/authentication.module.js';
+import { sessionGuardProviders } from '../authentication/guards/session-guard.providers.js';
 import {
   DataSource,
   In,
@@ -269,7 +271,8 @@ describe('Custom Requests HTTP API', () => {
     directory = await mkdtemp(join(tmpdir(), 'print-it-custom-http-'));
     storage = new LocalAttachmentStorage(directory);
     const module = await Test.createTestingModule({
-      imports: [TestDatabaseModule, CustomRequestsModule],
+      imports: [TestDatabaseModule, AuthenticationModule, CustomRequestsModule],
+      providers: sessionGuardProviders,
     })
       .overrideProvider(AttachmentStorage)
       .useValue(storage)
