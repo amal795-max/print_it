@@ -2,10 +2,13 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { resolve } from 'node:path';
 import { AuthenticationModule } from '../authentication/authentication.module.js';
+import { S3Bucket } from '../storage/s3-bucket.js';
+import { StorageBackend, StorageModule } from '../storage/storage.module.js';
 import { AdminCustomRequestsController } from './admin-custom-requests.controller.js';
 import {
   AttachmentStorage,
   LocalAttachmentStorage,
+  S3AttachmentStorage,
 } from './attachment-storage.js';
 import { CustomRequest } from './custom-request.entity.js';
 import { CustomRequestsController } from './custom-requests.controller.js';
@@ -15,6 +18,7 @@ import { RequestAttachment } from './request-attachment.entity.js';
 @Module({
   imports: [
     AuthenticationModule,
+    StorageModule,
     TypeOrmModule.forFeature([CustomRequest, RequestAttachment]),
   ],
   controllers: [CustomRequestsController, AdminCustomRequestsController],
@@ -22,8 +26,13 @@ import { RequestAttachment } from './request-attachment.entity.js';
     CustomRequestsService,
     {
       provide: AttachmentStorage,
-      useFactory: () =>
-        new LocalAttachmentStorage(resolve('.custom-request-uploads')),
+      inject: [StorageBackend],
+      useFactory: ({ s3 }: StorageBackend) =>
+        s3
+          ? new S3AttachmentStorage(
+              new S3Bucket(s3.client, s3.attachmentsBucket),
+            )
+          : new LocalAttachmentStorage(resolve('.custom-request-uploads')),
     },
   ],
 })

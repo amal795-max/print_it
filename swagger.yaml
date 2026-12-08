@@ -291,8 +291,8 @@ components:
           format: uuid
         url:
           type: string
-          format: uri
-          description: Catalog image URL. Images of unpublished products require a verified administrator session.
+          format: uri-reference
+          description: Backend image URL, root-relative by default. Images of unpublished products require a verified administrator session.
           example: /media/11111111-1111-4111-8111-111111111111
         altText:
           type: string
@@ -2655,10 +2655,9 @@ paths:
         - in: path
           name: key
           required: true
-          description: Image identifier in the returned URL.
+          description: Opaque image identifier in the returned URL, which may include an image extension.
           schema:
             type: string
-            format: uuid
       responses:
         '200':
           description: Image content
@@ -2671,6 +2670,12 @@ paths:
               schema: { type: string, format: binary }
         '404':
           description: Image unavailable to this caller or not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: File storage temporarily unavailable
           content:
             application/json:
               schema:
@@ -2716,6 +2721,12 @@ paths:
           description: Image larger than 10 MiB
         '415':
           description: Unsupported media type
+        '503':
+          description: File storage temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /admin/products/{id}/images/{imageId}:
     delete:
@@ -2741,7 +2752,7 @@ paths:
             format: uuid
       responses:
         '204':
-          description: Image removed
+          description: Image removed from the catalog. The backend attempts to delete the stored bytes after removing metadata.
         '401':
           description: Authentication required
         '403':
@@ -3168,6 +3179,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "429":
           $ref: "#/components/responses/AuthRateLimited"
+        '503':
+          description: File storage temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     get:
       tags:
         - Custom Requests
@@ -3344,6 +3361,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "429":
           $ref: "#/components/responses/AuthRateLimited"
+        '503':
+          description: File storage temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /custom-requests/{id}/attachments/{attachmentId}/content:
     get:
       tags:
@@ -3399,6 +3422,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "429":
           $ref: "#/components/responses/AuthRateLimited"
+        '503':
+          description: File storage temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       parameters:
         - name: id
           in: path

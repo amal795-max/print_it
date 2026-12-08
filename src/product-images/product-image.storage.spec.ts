@@ -1,6 +1,7 @@
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LocalProductImageStorage } from './product-image.storage.js';
 
@@ -17,11 +18,27 @@ describe('LocalProductImageStorage', () => {
     await rm(temp, { recursive: true, force: true });
   });
 
-  it('creates multer diskStorage options', () => {
-    const options = storage.createMulterOptions();
-    const { limits } = options;
-    expect(options.storage).toBeDefined();
-    expect(typeof limits === 'function' ? undefined : limits?.files).toBe(1);
+  it('copies a staged image into local storage and streams its bytes', async () => {
+    const data = Buffer.from('89504e470d0a1a0a', 'hex');
+    const source = join(temp, 'staged');
+    const key = '11111111-1111-4111-8111-111111111111.png';
+    await writeFile(source, data);
+    const file = {
+      filename: key,
+      path: source,
+      mimetype: 'image/png',
+      originalname: 'client.png',
+      size: data.length,
+    };
+    await storage.write(file);
+    await expect(storage.write(file)).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(await readFile(source)).toEqual(data);
+    const result = await storage.open(key);
+    expect(result).toMatchObject({
+      mimeType: 'image/png',
+      sizeBytes: data.length,
+    });
+    expect(await buffer(result.stream)).toEqual(data);
   });
 
   it('removes stored image files by key with extension', async () => {
