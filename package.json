@@ -24,6 +24,7 @@
     "audit:dependencies": "npm audit",
     "audit:production": "npm audit --omit=dev",
     "seed:catalog": "node demo/seed-catalog.mjs",
+    "seed:catalog:v2": "node demo/seed-catalog-v2.mjs",
     "seed:dev": "node --loader ts-node/esm ./src/database/seed-dev.cli.ts",
     "typeorm": "typeorm-ts-node-esm -d ./src/data-source.ts",
     "migration:generate": "npm run build && npm run typeorm -- migration:generate",

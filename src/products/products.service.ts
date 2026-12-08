@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Repository } from 'typeorm';
+import { ILike, QueryFailedError, Repository } from 'typeorm';
 import { Category } from '../catalog/categories/entities/category.entity.js';
 import { ProductImagesService } from '../product-images/product-images.service.js';
 import { ProductVariantsService } from '../product-variants/product-variants.service.js';
@@ -42,28 +42,92 @@ export class ProductsService {
   /**
    * Creates an unpublished catalog product. Requires a valid active category when categoryId is set.
    */
-  async create(dto: CreateProductDto): Promise<AdminProductResponse> {
+  async create(
+    dto: CreateProductDto,
+    productId?: string,
+  ): Promise<AdminProductResponse> {
     const title = dto.title.trim();
+    const description = dto.description.trim();
+    const requestedCategory = dto.categoryId ?? null;
+    if (productId) {
+      const existing = await this.productRepository.findOneBy({
+        id: productId,
+      });
+      if (existing)
+        return this.replayCreate(existing, title, description, requestedCategory);
+    }
     const existingProduct = await this.productRepository.findOne({
       where: { title },
     });
     if (existingProduct) {
+      if (productId && existingProduct.id === productId)
+        return this.replayCreate(
+          existingProduct,
+          title,
+          description,
+          requestedCategory,
+        );
       throw new ConflictException('Product title is already in use');
     }
 
-    const categoryId = await this.resolveCategoryId(dto.categoryId ?? null);
+    const categoryId = await this.resolveCategoryId(requestedCategory);
 
     const product = this.productRepository.create({
+      ...(productId ? { id: productId } : {}),
       categoryId,
       title,
-      description: dto.description.trim(),
+      description,
       isActive: false,
     });
+
+    if (productId) {
+      // save() may update an existing primary key. A keyed create must only insert.
+      try {
+        await this.productRepository.insert(product);
+      } catch (error) {
+        if (
+          error instanceof QueryFailedError &&
+          error.driverError?.code === '23505'
+        ) {
+          const existing = await this.productRepository.findOneBy({
+            id: productId,
+          });
+          if (existing)
+            return this.replayCreate(
+              existing,
+              title,
+              description,
+              requestedCategory,
+            );
+        }
+        throw error;
+      }
+      this.logger.log(`Created product: ${productId}`);
+      return this.findOne(productId);
+    }
 
     const saved = await this.productRepository.save(product);
     this.logger.log(`Created product: ${saved.id}`);
 
     return this.findOne(saved.id);
+  }
+
+  private replayCreate(
+    existing: Product,
+    title: string,
+    description: string,
+    categoryId: string | null,
+  ): Promise<AdminProductResponse> {
+    if (
+      existing.title !== title ||
+      existing.description !== description ||
+      existing.categoryId !== categoryId
+    ) {
+      throw new ConflictException(
+        'Idempotency key belongs to a different product',
+      );
+    }
+    return this.findOne(existing.id);
   }
 
   async updateProduct( id: string , dto: UpdateProductDto ): Promise<AdminProductResponse> {

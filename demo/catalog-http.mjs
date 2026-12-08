@@ -50,7 +50,7 @@ export class CatalogHttp {
     this.#csrf = (await this.api('/auth/csrf-token')).csrfToken;
   }
 
-  async api(path, { method = 'GET', json, form } = {}) {
+  async api(path, { method = 'GET', json, form, idempotencyKey, requireHeader } = {}) {
     if (method !== 'GET' && path !== '/auth/login' && !this.apply) {
       throw new Error('Catalog writes require --apply');
     }
@@ -61,6 +61,8 @@ export class CatalogHttp {
       headers.set('X-CSRF-Token', this.#csrf);
     }
     if (json !== undefined) headers.set('Content-Type', 'application/json');
+    if (idempotencyKey !== undefined)
+      headers.set('Idempotency-Key', idempotencyKey);
     const body = json === undefined ? form : JSON.stringify(json);
     const response = await this.#request(
       new URL('/api/v1' + path, this.origin),
@@ -77,6 +79,10 @@ export class CatalogHttp {
       throw new Error(
         `${method} ${path} returned HTTP ${response.status}. Resolve the error and rerun to resume.`,
       );
+    }
+    if (requireHeader && response.headers.get(requireHeader[0]) !== requireHeader[1]) {
+      await response.body?.cancel();
+      throw new Error(`The backend does not advertise ${requireHeader[0]}: ${requireHeader[1]}`);
     }
     return response.status === 204 ? undefined : response.json();
   }

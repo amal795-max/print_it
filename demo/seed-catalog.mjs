@@ -48,13 +48,14 @@ export function options(args) {
   };
 }
 
-async function listProducts(http) {
+export async function listProducts(http, firstRequestOptions) {
   const found = new Map();
   const limit = 100;
   let total;
   for (let page = 1; ; page++) {
     const result = await http.api(
       `/admin/products?page=${page}&limit=${limit}`,
+      page === 1 ? firstRequestOptions : undefined,
     );
     total ??= Number(result.pagination.total);
     if (

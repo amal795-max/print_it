@@ -1,4 +1,4 @@
-# Catalog demo seeder
+# Catalog demo seeders
 
 Run this operator CLI from the backend checkout after `npm ci` (Node.js 22+). Use an existing verified administrator account for the selected backend. Enter its credentials without echoing the password or putting it in shell history.
 
@@ -8,6 +8,37 @@ read -r -s -p 'Admin password: ' PRINT_IT_ADMIN_PASSWORD
 printf '\n'
 export PRINT_IT_ADMIN_EMAIL PRINT_IT_ADMIN_PASSWORD
 ```
+
+## Catalog V2
+
+V2 adds 100 distinct Arabic-language 3D-printing products in nine categories. The dataset has 200 variants with decimal SYP prices and unit costs. The current Admin API and canonical contract accept only `IN_STOCK` catalog variants. V2 imports 162 in-stock variants and reports the other 38 as deferred. The deferred records retain `MADE_TO_ORDER`, zero stock, and their planned lead times in the dataset.
+
+```bash
+# Validate the data, manifest, and local image bytes offline
+npm run seed:catalog:v2 -- --validate
+
+# Preview and then apply against a V2-capable local backend
+LOCAL_BACKEND_ORIGIN=http://localhost:3003
+npm run seed:catalog:v2 -- --base-url "$LOCAL_BACKEND_ORIGIN"
+npm run seed:catalog:v2 -- --base-url "$LOCAL_BACKEND_ORIGIN" --apply
+```
+
+Dry-run authenticates, reads the catalog and checks existing media. `--apply` enables catalog writes. A remote apply also requires HTTPS and `--confirm-remote` set to the exact origin. The CLI requires the `X-Catalog-Product-Idempotency: uuid-v8` response header on the Admin Product list, which older backends lack.
+
+V2 uses a deterministic version-8 UUID in the optional `Idempotency-Key` header on Admin Product creation. The UUID is the draft's product ID. The server inserts under that primary key and returns the existing product for a matching replay. Reusing the key with different copy or category returns HTTP 409. Requests without the header use the original Admin Product create behavior. Category slugs and variant SKUs are stable. Product titles, descriptions, and image alt text are clean Arabic.
+
+Use one V2 writer per backend and avoid concurrent edits to its products. Rerun the same command after an interrupted request. It scans all Admin Product pages, checks for collisions before writes, resumes drafts, preserves existing variants and stock, matches uploaded media by its bytes, and publishes completed drafts. Conflicting product titles, category matches, SKU specifications, multiple image records, and existing image records with missing or unexpected bytes stop the run for review. Existing legacy rows and orders remain in place. The legacy commands below are still available for their own records.
+
+Review [the contact sheet](catalog-v2/contact-sheet.webp) and [the image manifest](catalog-v2/image-manifest.json). The manifest records each asset's source, creator, attribution, license where applicable, and checksum. Commons photos carry visible credit and license information and preserve title, source, and change details in WebP metadata. Share-alike applies to the corresponding adapted WebPs. Original illustrations were rendered for the products and are demo representations. The CLI uploads each local WebP through the existing image API.
+
+```bash
+# Rebuild the contact sheet from the checked-in WebPs
+node demo/catalog-v2/prepare-artwork.mjs
+# Regenerate original illustrations and rebuild the contact sheet
+node demo/catalog-v2/prepare-artwork.mjs --render
+```
+
+## Legacy catalog
 
 ## Seed and resume
 

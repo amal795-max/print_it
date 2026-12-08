@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ILike } from 'typeorm';
+import { ILike, QueryFailedError } from 'typeorm';
 // @ts-expect-error The standalone Node CLI uses JavaScript modules.
 import { catalog } from '../../demo/catalog-data.mjs';
 import type { ProductVariant } from '../product-variants/product-variant.entity.js';
@@ -18,7 +18,9 @@ describe('ProductsService', () => {
   let productRepository: {
     create: ReturnType<typeof vi.fn>;
     save: ReturnType<typeof vi.fn>;
+    insert: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
+    findOneBy: ReturnType<typeof vi.fn>;
     find: ReturnType<typeof vi.fn>;
     findAndCount: ReturnType<typeof vi.fn>;
   };
@@ -64,7 +66,9 @@ describe('ProductsService', () => {
     productRepository = {
       create: vi.fn((value) => value),
       save: vi.fn().mockResolvedValue(savedProduct),
+      insert: vi.fn(),
       findOne: vi.fn(),
+      findOneBy: vi.fn(),
       find: vi.fn(),
       findAndCount: vi.fn(),
     };
@@ -136,6 +140,55 @@ describe('ProductsService', () => {
       variants: [],
       startingPrice: null,
     });
+  });
+
+  it('inserts a keyed draft and replays it without overwriting existing data', async () => {
+    const { categoryId, description, title } = savedProduct;
+    const id = '9d217979-9036-84ed-b12c-44f095e89470';
+    const draft = { ...savedProduct, id };
+    productRepository.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(draft);
+    productRepository.findOneBy
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(draft);
+
+    await expect(
+      service.create({ categoryId, description, title }, id),
+    ).resolves.toMatchObject({ id });
+    await expect(
+      service.create({ categoryId, description, title }, id),
+    ).resolves.toMatchObject({ id });
+    await expect(
+      service.create({ categoryId, description, title: 'Different title' }, id),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(productRepository.insert).toHaveBeenCalledExactlyOnceWith({
+      id,
+      categoryId,
+      description,
+      title,
+      isActive: false,
+    });
+    expect(productRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('recovers a concurrent keyed insert from the primary-key conflict', async () => {
+    const { categoryId, description, title } = savedProduct;
+    const id = '9d217979-9036-84ed-b12c-44f095e89470';
+    const winningDraft = { ...savedProduct, id };
+    productRepository.findOneBy
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(winningDraft);
+    productRepository.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(winningDraft);
+    productRepository.insert.mockRejectedValueOnce(
+      new QueryFailedError('INSERT', [], { code: '23505' }),
+    );
+    await expect(
+      service.create({ categoryId, description, title }, id),
+    ).resolves.toMatchObject({ id });
+    expect(productRepository.save).not.toHaveBeenCalled();
   });
 
   it('rejects unknown categoryId', async () => {

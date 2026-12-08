@@ -40,6 +40,6 @@ describe('ProductsController', () => {
     productsService.create.mockResolvedValue(created);
 
     await expect(controller.create(dto)).resolves.toEqual(created);
-    expect(productsService.create).toHaveBeenCalledWith(dto);
+    expect(productsService.create).toHaveBeenCalledWith(dto, undefined);
   });
 });
