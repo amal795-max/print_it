@@ -8,7 +8,7 @@ import { AdminCreateCategoryDto } from '../src/catalog/categories/dto/create-cat
 // @ts-expect-error The standalone Node CLI uses JavaScript modules.
 import { categories, productId, products } from '../demo/catalog-v2/data.mjs';
 // @ts-expect-error The standalone Node CLI uses JavaScript modules.
-import { loadAssets } from '../demo/catalog-v2/assets.mjs';
+import * as catalogAssets from '../demo/catalog-v2/assets.mjs';
 // @ts-expect-error The standalone Node CLI uses JavaScript modules.
 import { options, run } from '../demo/seed-catalog-v2.mjs';
 
@@ -181,7 +181,7 @@ describe('Catalog Seeder V2', () => {
     expect(report).toHaveBeenCalledWith(
       expect.stringContaining('100 verified WebPs'),
     );
-    expect((await loadAssets(products)).size).toBe(100);
+    expect((await catalogAssets.loadAssets(products)).size).toBe(100);
     const checks = [
       ...categories.map((category: Category) =>
         validate(plainToInstance(AdminCreateCategoryDto, category)),
@@ -252,7 +252,18 @@ describe('Catalog Seeder V2', () => {
     expect(state.existing[0]).toEqual(originalManual);
   }, 30_000);
 
-  it('stops before catalog writes on an older backend or an ambiguous title or SKU', async () => {
+  it('stops before catalog writes on an older backend or an ambiguous title or SKU', async ({
+    onTestFinished,
+  }) => {
+    // All three runs use the same local catalog. Decode and verify its WebPs once.
+    const assets = await catalogAssets.loadAssets(products);
+    const loadAssetsSpy = vi
+      .spyOn(catalogAssets, 'loadAssets')
+      .mockResolvedValue(assets);
+    onTestFinished(() => {
+      loadAssetsSpy.mockRestore();
+    });
+
     const report = vi.fn();
     const old = mockCatalog([], false);
     await expect(run(['--apply'], env, report)).rejects.toThrow(
