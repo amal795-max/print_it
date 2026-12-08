@@ -1,4 +1,8 @@
-# Print It database design
+# Print It architecture
+
+[Object storage](OBJECT_STORAGE.md) describes the local and S3 adapters, access control, and the media rollout procedure.
+
+## Database design
 
 The current PostgreSQL schema has 16 application tables after `1795824007000`. It adds password reset challenges, account rate limits, and a credential version on users. The submission export shows the implemented relationships. [Implemented ERD](../submission/DATABASE_ERD.svg)
 

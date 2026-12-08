@@ -4,9 +4,11 @@ import { constants } from 'node:fs';
 import { mkdir, open, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
+import type { S3Bucket } from '../storage/s3-bucket.js';
+import type { AttachmentMimeType } from './request-attachment.entity.js';
 
 export abstract class AttachmentStorage {
-  abstract write(data: Buffer): Promise<string>;
+  abstract write(data: Buffer, mimeType: AttachmentMimeType): Promise<string>;
   abstract open(key: string, sizeBytes: number): Promise<Readable>;
   abstract remove(key: string): Promise<void>;
 }
@@ -67,13 +69,42 @@ export class LocalAttachmentStorage implements AttachmentStorage {
   }
 
   private path(key: string): string {
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-        key,
-      )
-    ) {
+    assertAttachmentKey(key);
+    return join(this.directory, key);
+  }
+}
+
+export class S3AttachmentStorage implements AttachmentStorage {
+  constructor(private readonly bucket: S3Bucket) {}
+
+  async write(data: Buffer, mimeType: AttachmentMimeType): Promise<string> {
+    const key = randomUUID();
+    await this.bucket.put(key, data, mimeType, data.length);
+    return key;
+  }
+
+  async open(key: string, sizeBytes: number): Promise<Readable> {
+    assertAttachmentKey(key);
+    const object = await this.bucket.get(key, 'Attachment not found');
+    if (object.sizeBytes !== sizeBytes) {
+      object.stream.destroy();
       throw new NotFoundException('Attachment not found');
     }
-    return join(this.directory, key);
+    return object.stream;
+  }
+
+  async remove(key: string): Promise<void> {
+    assertAttachmentKey(key);
+    await this.bucket.remove(key);
+  }
+}
+
+function assertAttachmentKey(key: string): void {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+      key,
+    )
+  ) {
+    throw new NotFoundException('Attachment not found');
   }
 }

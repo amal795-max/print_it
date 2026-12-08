@@ -324,7 +324,7 @@ export class CustomRequestsService {
     const photos = [];
     for (const file of files) photos.push(await validatePhoto(file));
     for (const { data, ...metadata } of photos) {
-      const storageKey = await this.storage.write(data);
+      const storageKey = await this.storage.write(data, metadata.mimeType);
       storedPhotos.push({ ...metadata, storageKey });
     }
   }

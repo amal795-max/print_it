@@ -9,7 +9,6 @@ import {
   Patch,
   Post,
   Query,
-  StreamableFile,
   UnsupportedMediaTypeException,
   UploadedFiles,
   UseGuards,
@@ -26,6 +25,7 @@ import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
+import { storedFileResponse } from '../storage/stored-file-response.js';
 import { customRequestIdPipe } from './custom-request-id.pipe.js';
 import { CustomRequestsService } from './custom-requests.service.js';
 import {
@@ -147,6 +147,6 @@ export class CustomRequestsController {
       id,
       attachmentId,
     );
-    return new StreamableFile(stream, { type: mimeType, length: sizeBytes });
+    return storedFileResponse(stream, mimeType, sizeBytes);
   }
 }

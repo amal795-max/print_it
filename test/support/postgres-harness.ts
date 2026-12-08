@@ -32,12 +32,14 @@ export const loginPath = '/api/v1/auth/login';
 
 export function createPostgresHarness({
   attachmentDirectory,
+  s3Port,
   mockPayments = false,
   orderNotificationsRedisPort,
   sessionRedisPort,
   otpMailDelivery,
 }: {
   attachmentDirectory?: string;
+  s3Port?: number;
   mockPayments?: boolean;
   orderNotificationsRedisPort?: number;
   sessionRedisPort?: number;
@@ -90,6 +92,15 @@ export function createPostgresHarness({
       }
 
       vi.stubEnv('NODE_ENV', 'test');
+      vi.stubEnv('STORAGE_DRIVER', s3Port === undefined ? 'local' : 's3');
+      if (s3Port !== undefined) {
+        vi.stubEnv('S3_ENDPOINT', `http://127.0.0.1:${s3Port}/storage/v1/s3`);
+        vi.stubEnv('S3_REGION', 'local');
+        vi.stubEnv('S3_ACCESS_KEY_ID', 'fixture-access-key');
+        vi.stubEnv('S3_SECRET_ACCESS_KEY', 'fixture-secret-key');
+        vi.stubEnv('S3_PRODUCTS_BUCKET', 'products');
+        vi.stubEnv('S3_ATTACHMENTS_BUCKET', 'custom-requests');
+      }
       vi.stubEnv('DB_HOST', postgres.host);
       vi.stubEnv('DB_PORT', portText);
       vi.stubEnv('DB_USERNAME', postgres.username);

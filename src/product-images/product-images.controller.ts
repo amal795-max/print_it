@@ -29,7 +29,10 @@ import { RolesGuard } from '../authentication/roles/roles.guard.js';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { UploadProductImageDto } from './dto/upload-product-image.dto.js';
 import type { UploadedProductImage } from './product-image-file.js';
-import { productImageMulterOptions } from './product-image.storage.js';
+import {
+  ProductImageUploadInterceptor,
+  productImageMulterOptions,
+} from './product-image-upload.interceptor.js';
 import { ProductImagesService } from './product-images.service.js';
 
 class MultipartFormGuard implements CanActivate {
@@ -57,7 +60,10 @@ export class ProductImagesController {
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Upload catalog product image' })
   @UseGuards(MultipartFormGuard)
-  @UseInterceptors(FileInterceptor('image', productImageMulterOptions))
+  @UseInterceptors(
+    ProductImageUploadInterceptor,
+    FileInterceptor('image', productImageMulterOptions),
+  )
   upload(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() uploadProductImageDto: UploadProductImageDto,

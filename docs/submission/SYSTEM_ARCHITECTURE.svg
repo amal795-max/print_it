@@ -107,9 +107,9 @@
   <text class="small" x="1123" y="505">Local · SMTP via Nodemailer</text>
 
   <rect class="data" x="1105" y="560" width="275" height="95" rx="10"/>
-  <text class="h" x="1123" y="591">Ephemeral file storage</text>
-  <text class="small" x="1123" y="615">.custom-request-uploads/ · private</text>
-  <text class="small" x="1123" y="635">.product-image-uploads/ · Catalog</text>
+  <text class="h" x="1123" y="591">Media storage</text>
+  <text class="small" x="1123" y="615">S3 option · two private Supabase buckets</text>
+  <text class="small" x="1123" y="635">Local default · two filesystem folders</text>
 
   <rect class="demo" x="1105" y="685" width="275" height="70" rx="10"/>
   <text class="h" x="1123" y="716">Memory sessions</text>

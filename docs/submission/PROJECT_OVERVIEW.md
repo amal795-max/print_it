@@ -23,7 +23,7 @@ The documented demo uses Render Free for the backend, Neon PostgreSQL for relati
 
 The project handoff reports that Google Apps Script delivered a real verification OTP on the hosted demo and that SMTP was verified locally. Apps Script uses HTTPS on Render. Local SMTP uses Nest Mailer/Nodemailer. The automated suite independently exercises provider and OTP behavior with controlled responses. [Testing evidence](TESTING.md) · [Mail setup and rollback](../../integrations/apps-script/README.md)
 
-Catalog images and private request photos use separate local folders on Render Free, where uploaded files can disappear on restart, redeploy or spin-down. The operator CLI seeds Arabic Product copy and active variants using the ten provided WebP illustrations. The explicit media repair handles seed-managed Catalog images. [Demo runbook](../../demo/README.md)
+Catalog images and private request photos use separate local folders by default. Render can use two private Supabase buckets for persistence across restarts. The backend checks publication or ownership before streaming media. The operator CLI seeds Arabic Product copy and active variants using the ten provided WebP illustrations, and its explicit media repair handles seed-managed Catalog images. [Object storage design](../architecture/OBJECT_STORAGE.md) · [Demo runbook](../../demo/README.md)
 
 ## Notification roles and permissions
 

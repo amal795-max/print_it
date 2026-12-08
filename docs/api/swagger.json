@@ -455,8 +455,8 @@
           },
           "url": {
             "type": "string",
-            "format": "uri",
-            "description": "Catalog image URL. Images of unpublished products require a verified administrator session.",
+            "format": "uri-reference",
+            "description": "Backend image URL, root-relative by default. Images of unpublished products require a verified administrator session.",
             "example": "/media/11111111-1111-4111-8111-111111111111"
           },
           "altText": {
@@ -4036,10 +4036,9 @@
             "in": "path",
             "name": "key",
             "required": true,
-            "description": "Image identifier in the returned URL.",
+            "description": "Opaque image identifier in the returned URL, which may include an image extension.",
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "string"
             }
           }
         ],
@@ -4069,6 +4068,16 @@
           },
           "404": {
             "description": "Image unavailable to this caller or not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "File storage temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4142,6 +4151,16 @@
           },
           "415": {
             "description": "Unsupported media type"
+          },
+          "503": {
+            "description": "File storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -4182,7 +4201,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Image removed"
+            "description": "Image removed from the catalog. The backend attempts to delete the stored bytes after removing metadata."
           },
           "401": {
             "description": "Authentication required"
@@ -4838,6 +4857,16 @@
           },
           "429": {
             "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "503": {
+            "description": "File storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -5120,6 +5149,16 @@
           },
           "429": {
             "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "503": {
+            "description": "File storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -5207,6 +5246,16 @@
           },
           "429": {
             "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "503": {
+            "description": "File storage temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "parameters": [

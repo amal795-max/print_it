@@ -91,6 +91,10 @@ For OTP delivery on Render Free, see the [Apps Script setup and SMTP rollback gu
 
 The development seeder requires `NODE_ENV=development`, `PRINT_IT_DEV_SEED=1`, a numeric loopback `DB_HOST`, and a disposable migrated database named `print_it_dev`. Set `DEV_SEED_CUSTOMER_*` and `DEV_SEED_ADMIN_*` privately with the suffixes `FULL_NAME`, `EMAIL`, `PHONE`, and `PASSWORD`. Build with `npm run build` and run the compiled seeder with `node dist/database/seed-dev.cli.js`.
 
+## Object storage
+
+`STORAGE_DRIVER=local` is the default for development and tests. It stores Catalog images in `.product-image-uploads/` and request photos in `.custom-request-uploads/`. Use `STORAGE_DRIVER=s3` on Render for persistent media. Create two private buckets in Supabase, set the S3 endpoint, region, and access keys privately, and review the existing files before switching. Neon remains the application PostgreSQL database. [Configuration, migration, rollback, and smoke test](docs/architecture/OBJECT_STORAGE.md)
+
 ## Account management and password recovery
 
 Verified users can update their own name and phone and change their password. Anonymous clients can request and redeem a separate email reset code after CSRF bootstrap. Changes and resets revoke all sessions for that account. Login once after upgrading from a build that issued sessions without a credential version.
@@ -206,7 +210,7 @@ npm run audit:production
 npm run audit:dependencies
 ```
 
-`npm run test:e2e` runs 23 standard cases through Nest HTTP and migrated disposable PostgreSQL 16 databases. The Catalog Orders and Custom Manufacturing suites verify real database contention, rollback, ownership, fulfillment, and in-app notifications with authenticated sessions and CSRF. Set `PRINT_IT_E2E_REDIS_PORT` to enable the worker regressions and account lifecycle suite with Redis-backed sessions. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
+`npm run test:e2e` runs 24 standard cases through Nest HTTP and migrated disposable PostgreSQL 16 databases. The Catalog Orders and Custom Manufacturing suites verify real database contention, rollback, ownership, fulfillment, and in-app notifications with authenticated sessions and CSRF. Object storage E2E uses a loopback S3 fixture. Set `PRINT_IT_E2E_REDIS_PORT` to enable the worker regressions and account lifecycle suite with Redis-backed sessions. [Local E2E setup](docs/submission/TESTING.md#postgresql-e2e)
 
 - **Local verification.** The notifications worktree passed 411 unit, offline, CLI, and HTTP tests, 23 standard PostgreSQL cases, and two Redis worker regressions. V8 measured 80.19% line, 72.15% branch, 81.35% function, and 79.90% statement coverage. [Testing evidence](docs/submission/TESTING.md#persistent-notification-verification) · [Historical performance measurements](docs/submission/PERFORMANCE_OPTIMIZATION.md)
 - **GitHub Actions.** The updated workflow uploads coverage reports, enables notification E2E with Redis 7 and PostgreSQL 16, and publishes dependency audit outcomes. Local verification covers the checks. The submitted baseline has historical hosted CI evidence. [Workflow and audit findings](docs/submission/CI_CD.md)
@@ -215,8 +219,8 @@ npm run audit:dependencies
 ## Important boundaries
 
 - Mock payments make no banking or payment-provider call. Their write route requires `MOCK_PAYMENTS_ENABLED=true` and `NODE_ENV=development` or `test`.
-- Custom Request attachments use private local storage. Catalog images use separate local storage and are retrieved at `/media/{key}` outside the API prefix. Published images are public, and draft images require a verified administrator session.
+- Catalog images are retrieved at `/media/{key}` outside the API prefix. Published images are public, and draft images require a verified administrator session. Request photos require a verified owner or administrator session in both storage modes.
 - The Render Free demo uses Neon PostgreSQL, Redis-backed sessions and Google Apps Script OTP delivery. Local SMTP is supported. [Deployment and verification](docs/submission/CI_CD.md)
 - Optional local Prometheus and Grafana monitoring is off by default. It is available with `METRICS_ENABLED=true` in development or test. [Local monitoring](docs/monitoring/README.md)
-- Render Free can discard local uploads on a restart, redeploy, or spin-down. The operator CLI seeds Arabic products and variants and can recover seed-managed Catalog images. Preview a local repair with `npm run seed:catalog -- --base-url http://localhost:3003 --repair-media`. Apply with `--apply` and add `--confirm-remote` with the exact origin for a hosted backend. [Catalog seeding and recovery runbook](demo/README.md)
-- The in-app inbox records new Admin fulfillment transitions. Earlier transitions have no backfill. The separate BullMQ email worker is an optional local demonstration. WebSockets, production payment gateways, persistent media storage, and load testing are outside the implemented submission scope.
+- Render Free can discard uploads made in local mode. The operator CLI seeds Arabic products and variants and can recover seed-managed Catalog images. Preview a local repair with `npm run seed:catalog -- --base-url http://localhost:3003 --repair-media`. Apply with `--apply` and add `--confirm-remote` with the exact origin for a hosted backend. [Catalog seeding and recovery runbook](demo/README.md)
+- The in-app inbox records new Admin fulfillment transitions. Earlier transitions have no backfill. The separate BullMQ email worker is an optional local demonstration. WebSockets, production payment gateways, and load testing are outside the implemented submission scope.

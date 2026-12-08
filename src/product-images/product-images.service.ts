@@ -33,10 +33,6 @@ export class ProductImagesService {
     private readonly storage: ProductImageStorage,
   ) {}
 
-  /**
-   * Accepts a multer disk-stored file, validates it, and persists metadata.
-   * The file is already on disk; filename becomes storage_key.
-   */
   async upload(
     productId: string,
     file: UploadedProductImage | undefined,
@@ -46,37 +42,44 @@ export class ProductImagesService {
       throw new BadRequestException('Image file is required');
     }
 
-    const storageKey = file.filename;
+    const product = await this.getProductEntity(productId);
+    const { storageKey } = await validateProductImage(file);
+    const sortOrder = dto.sortOrder ?? (await this.nextSortOrder(product.id));
+    const altText = dto.altText?.trim() || null;
+    const image = this.imageRepository.create({
+      productId: product.id,
+      storageKey,
+      altText,
+      sortOrder,
+    });
+
+    await this.storage.write(file);
+    let awaitingCommit = false;
+    let saved: ProductImage;
     try {
-      const product = await this.getProductEntity(productId);
-      await validateProductImage(file);
-
-      const sortOrder =
-        dto.sortOrder ?? (await this.nextSortOrder(product.id));
-      const altText =
-        dto.altText === undefined
-          ? null
-          : dto.altText === null
-            ? null
-            : dto.altText.trim() || null;
-
-      const image = this.imageRepository.create({
-        productId: product.id,
-        storageKey,
-        altText,
-        sortOrder,
-      });
-      const saved = await this.imageRepository.save(image);
-      this.logger.log(`Uploaded image: ${saved.id} for product ${product.id}`);
-      return this.toAdminImage(saved);
+      saved = await this.imageRepository.manager.transaction(
+        async (manager) => {
+          const row = await manager.save(ProductImage, image);
+          awaitingCommit = true;
+          return row;
+        },
+      );
     } catch (error) {
-      await this.storage.remove(storageKey).catch(() => {
+      if (awaitingCommit) {
         this.logger.warn(
-          `Could not clean up orphaned product image file ${storageKey}`,
+          'Kept product image because the commit outcome is unknown',
         );
-      });
+      } else {
+        await this.storage.remove(storageKey).catch(() => {
+          this.logger.warn(
+            `Could not clean up orphaned product image file ${storageKey}`,
+          );
+        });
+      }
       throw error;
     }
+    this.logger.log(`Uploaded image: ${saved.id} for product ${product.id}`);
+    return this.toAdminImage(saved);
   }
 
   /**

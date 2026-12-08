@@ -20,7 +20,7 @@ describe('ProductImagesService', () => {
   };
   let imageRepository: {
     create: ReturnType<typeof vi.fn>;
-    save: ReturnType<typeof vi.fn>;
+    manager: { transaction: ReturnType<typeof vi.fn> };
     findOne: ReturnType<typeof vi.fn>;
     remove: ReturnType<typeof vi.fn>;
     count: ReturnType<typeof vi.fn>;
@@ -28,9 +28,9 @@ describe('ProductImagesService', () => {
   };
   let storage: {
     remove: ReturnType<typeof vi.fn>;
-    resolvePath: ReturnType<typeof vi.fn>;
-    createMulterOptions: ReturnType<typeof vi.fn>;
+    write: ReturnType<typeof vi.fn>;
   };
+  const save = vi.fn();
   let temp: string;
   let pngPath: string;
   let pngFilename: string;
@@ -72,9 +72,10 @@ describe('ProductImagesService', () => {
       where: vi.fn().mockReturnThis(),
       getRawOne: vi.fn().mockResolvedValue({ max: null }),
     };
+    save.mockReset().mockResolvedValue(savedImage);
     imageRepository = {
       create: vi.fn((value) => value),
-      save: vi.fn().mockResolvedValue(savedImage),
+      manager: { transaction: vi.fn((work) => work({ save })) },
       findOne: vi.fn(),
       remove: vi.fn().mockResolvedValue(undefined),
       count: vi.fn(),
@@ -82,8 +83,7 @@ describe('ProductImagesService', () => {
     };
     storage = {
       remove: vi.fn().mockResolvedValue(undefined),
-      resolvePath: vi.fn((key: string) => join(temp, key)),
-      createMulterOptions: vi.fn(),
+      write: vi.fn().mockResolvedValue(undefined),
     };
     service = new ProductImagesService(
       productRepository as never,
@@ -134,13 +134,44 @@ describe('ProductImagesService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('rejects unknown product and cleans up the disk file', async () => {
+  it('rejects unknown products before writing to permanent storage', async () => {
     productRepository.findOne.mockResolvedValue(null);
 
     await expect(
       service.upload(savedProduct.id, diskFile(), {}),
     ).rejects.toBeInstanceOf(NotFoundException);
+    expect(storage.write).not.toHaveBeenCalled();
+  });
+
+  it('removes an uploaded object if the database write fails', async () => {
+    const failure = new Error('fixture metadata failure');
+    save.mockRejectedValueOnce(failure);
+    await expect(service.upload(savedProduct.id, diskFile(), {})).rejects.toBe(
+      failure,
+    );
+    expect(storage.write).toHaveBeenCalledWith(diskFile());
     expect(storage.remove).toHaveBeenCalledWith(pngFilename);
+  });
+
+  it('keeps bytes if the database commit acknowledgement is lost', async () => {
+    const failure = new Error('fixture commit acknowledgement failure');
+    imageRepository.manager.transaction.mockImplementationOnce(async (work) => {
+      await work({ save });
+      throw failure;
+    });
+    await expect(service.upload(savedProduct.id, diskFile(), {})).rejects.toBe(
+      failure,
+    );
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('does not save metadata when object upload fails', async () => {
+    const failure = new Error('fixture storage failure');
+    storage.write.mockRejectedValueOnce(failure);
+    await expect(service.upload(savedProduct.id, diskFile(), {})).rejects.toBe(
+      failure,
+    );
+    expect(imageRepository.manager.transaction).not.toHaveBeenCalled();
   });
 
   it('deletes an image for an unpublished product', async () => {
@@ -164,5 +195,14 @@ describe('ProductImagesService', () => {
       service.remove(savedProduct.id, savedImage.id),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(imageRepository.remove).not.toHaveBeenCalled();
+  });
+
+  it('reports a successful metadata deletion when orphan cleanup fails', async () => {
+    imageRepository.findOne.mockResolvedValue(savedImage);
+    storage.remove.mockRejectedValueOnce(new Error('fixture cleanup failure'));
+    await expect(
+      service.remove(savedProduct.id, savedImage.id),
+    ).resolves.toBeUndefined();
+    expect(imageRepository.remove).toHaveBeenCalledWith(savedImage);
   });
 });

@@ -6,7 +6,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
-import { rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import request from 'supertest';
@@ -28,8 +29,7 @@ import { createSessionMiddleware } from '../config/session.config.js';
 import { configureHttp } from '../http.config.js';
 import { ProductImage } from '../product-images/product-image.entity.js';
 import {
-  createLocalProductImageStorage,
-  PRODUCT_IMAGE_UPLOAD_DIR,
+  LocalProductImageStorage,
   ProductImageStorage,
 } from '../product-images/product-image.storage.js';
 import { ProductImagesController } from '../product-images/product-images.controller.js';
@@ -46,23 +46,6 @@ import {
 } from './categories/categories.controller.js';
 import { CategoriesService } from './categories/categories.service.js';
 import { Category } from './categories/entities/category.entity.js';
-
-vi.mock(
-  import('../product-images/product-image.storage.js'),
-  async (original) => {
-    const storage = await original();
-    const { mkdtemp } = await import('node:fs/promises');
-    const { tmpdir } = await import('node:os');
-    const directory = await mkdtemp(join(tmpdir(), 'print-it-catalog-http-'));
-    return {
-      ...storage,
-      PRODUCT_IMAGE_UPLOAD_DIR: directory,
-      productImageMulterOptions: storage
-        .createLocalProductImageStorage(directory)
-        .createMulterOptions(),
-    };
-  },
-);
 
 describe('Catalog HTTP API', () => {
   const product = { id: randomUUID(), isActive: false };
@@ -127,11 +110,19 @@ describe('Catalog HTTP API', () => {
     ],
   );
   const images = new Map<string, ProductImage>();
+  const saveImage = vi.fn(
+    (_target: typeof ProductImage, image: ProductImage) => {
+      images.set(image.storageKey, image);
+      return image;
+    },
+  );
   const products = { create: vi.fn(), updateProduct: vi.fn() };
   const variants = { create: vi.fn(), update: vi.fn() };
   let app: INestApplication;
+  let imageDirectory: string;
 
   beforeAll(async () => {
+    imageDirectory = await mkdtemp(join(tmpdir(), 'print-it-catalog-http-'));
     vi.stubEnv('PUBLIC_MEDIA_BASE_URL', undefined);
     vi.stubEnv('CSRF_DISABLED', undefined);
     const module = await Test.createTestingModule({
@@ -180,7 +171,7 @@ describe('Catalog HTTP API', () => {
         { provide: ProductImagesService, useClass: ProductImagesService },
         {
           provide: ProductImageStorage,
-          useValue: createLocalProductImageStorage(PRODUCT_IMAGE_UPLOAD_DIR),
+          useValue: new LocalProductImageStorage(imageDirectory),
         },
         {
           provide: getRepositoryToken(Product),
@@ -217,9 +208,10 @@ describe('Catalog HTTP API', () => {
           useValue: {
             create: (data: Partial<ProductImage>) =>
               Object.assign(new ProductImage(), data, { id: randomUUID() }),
-            save: (image: ProductImage) => {
-              images.set(image.storageKey, image);
-              return image;
+            manager: {
+              transaction: (
+                work: (manager: { save: typeof saveImage }) => unknown,
+              ) => work({ save: saveImage }),
             },
             findOne: ({ where }: { where: Partial<ProductImage> }) => {
               if (where.storageKey) {
@@ -263,7 +255,7 @@ describe('Catalog HTTP API', () => {
 
   afterAll(async () => {
     await app?.close();
-    await rm(PRODUCT_IMAGE_UPLOAD_DIR, { recursive: true, force: true });
+    await rm(imageDirectory, { recursive: true, force: true });
     vi.unstubAllEnvs();
   });
 
@@ -286,6 +278,12 @@ describe('Catalog HTTP API', () => {
       .send({ email: user.email, password: 'CatalogFixture1!' })
       .expect(200);
     return { agent, csrfToken };
+  }
+
+  async function stagedUploads() {
+    return (await readdir(tmpdir())).filter((name) =>
+      name.startsWith('print-it-image-upload-'),
+    );
   }
 
   it('paginates all admin products with defaults, a stable order, and a decimal-string total', async () => {
@@ -463,6 +461,7 @@ describe('Catalog HTTP API', () => {
 
   it('serves the upload URL to verified admins and makes it public only while published', async () => {
     const { agent, csrfToken } = await signIn();
+    const stagedBefore = await stagedUploads();
     const png = await sharp({
       create: { width: 2, height: 2, channels: 3, background: 'black' },
     })
@@ -478,6 +477,7 @@ describe('Catalog HTTP API', () => {
       })
       .expect(201);
     expect(image.url).toMatch(/^\/media\/[\da-f-]+\.png$/);
+    expect(await stagedUploads()).toEqual(stagedBefore);
 
     const publicClient = request(app.getHttpServer());
     const hidden = await publicClient.get(image.url).expect(404);
@@ -516,14 +516,53 @@ describe('Catalog HTTP API', () => {
       .expect(204);
     await agent.get(image.url).expect(404, hidden.body);
     await expect(
-      stat(join(PRODUCT_IMAGE_UPLOAD_DIR, image.url.slice('/media/'.length))),
+      stat(join(imageDirectory, image.url.slice('/media/'.length))),
     ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('cleans staging on malformed, oversized, invalid, and failed uploads', async () => {
+    const { agent, csrfToken } = await signIn();
+    const stagedBefore = await stagedUploads();
+    const storedBefore = await readdir(imageDirectory);
+    const png = await sharp({
+      create: { width: 2, height: 2, channels: 3, background: 'black' },
+    }).png().toBuffer();
+    const upload = (path = productPath) =>
+      agent.post(`${path}/images`).set('X-CSRF-Token', csrfToken);
+    const imageOptions = { filename: 'catalog.png', contentType: 'image/png' };
+
+    await upload()
+      .attach('image', Buffer.from('fake image'), imageOptions)
+      .expect(415);
+    await upload()
+      .attach('image', Buffer.alloc(10 * 1024 * 1024 + 1), imageOptions)
+      .expect(413);
+    await upload()
+      .attach('image', png, imageOptions)
+      .attach('unexpected', png, imageOptions)
+      .expect(400);
+    await upload()
+      .field('sortOrder', 'bad')
+      .attach('image', png, imageOptions)
+      .expect(400);
+    await upload('/api/v1/admin/products/invalid')
+      .attach('image', png, imageOptions)
+      .expect(400);
+    saveImage.mockImplementationOnce(() => {
+      throw new Error('fixture metadata failure');
+    });
+    await upload()
+      .field('sortOrder', '0')
+      .attach('image', png, imageOptions)
+      .expect(500);
+    expect(await stagedUploads()).toEqual(stagedBefore);
+    expect(await readdir(imageDirectory)).toEqual(storedBefore);
   });
 
   it('rejects encoded traversal and files without image metadata', async () => {
     const key = randomUUID();
     await writeFile(
-      join(PRODUCT_IMAGE_UPLOAD_DIR, key),
+      join(imageDirectory, key),
       Buffer.from('89504e470d0a1a0a', 'hex'),
     );
     const { agent } = await signIn();

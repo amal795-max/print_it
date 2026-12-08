@@ -4,12 +4,12 @@ import {
   Header,
   Param,
   Req,
-  StreamableFile,
   VERSION_NEUTRAL,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { SessionIdentityService } from '../authentication/session-identity.service.js';
+import { storedFileResponse } from '../storage/stored-file-response.js';
 import { ProductImagesService } from './product-images.service.js';
 
 @Controller({ path: 'media', version: VERSION_NEUTRAL })
@@ -32,6 +32,6 @@ export class ProductMediaController {
       key,
       canViewDrafts,
     );
-    return new StreamableFile(stream, { type: mimeType, length: sizeBytes });
+    return storedFileResponse(stream, mimeType, sizeBytes);
   }
 }
