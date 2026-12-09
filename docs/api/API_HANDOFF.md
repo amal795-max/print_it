@@ -41,6 +41,14 @@ The default scope serves the existing Arabic fulfillment notifications for `IN_P
 
 The expanded inbox records request review and resubmission, quote issuance, decision and expiry, order creation and cancellation, payment outcomes, and fulfillment. Quote acceptance and order creation share a single notification, as do successful payment and confirmation. Workflow email is a separate local channel for information requests, rejections, quote issuance, and shipments. [Runtime Swagger](swagger.json) · [Notification architecture](../architecture/notifications.md)
 
+## Custom request review and chat
+
+- Admins can send `{"status":"UNDER_REVIEW"}` to `PATCH /admin/custom-requests/{id}` from `SUBMITTED` or `NEEDS_INFO`. Entering review clears the old review note. Resuming from `NEEDS_INFO` starts a new review cycle and adds an inbox notification. Customers can still resubmit from `NEEDS_INFO`. If resubmission wins the race, the admin PATCH starts review of the edited request.
+- Use `GET` and `POST /custom-requests/{id}/messages` as the owning customer. Verified admins use `GET` and `POST /admin/custom-requests/{id}/messages`. Reading works for every status. Rejected requests accept no new messages.
+- GET accepts `page` (1–1,000,000, default 1) and `limit` (1–100, default 20). It returns `{data, pagination: {page, limit, total}}`, newest first by `createdAt DESC, id DESC`.
+- POST requires the session cookie, a fresh session-bound `X-CSRF-Token`, and JSON with `clientMessageId` (UUID) and `text` (1–2000 characters after trimming). Both new messages and identical retries return `201` with `id`, `customRequestId`, `senderId`, `senderRole`, `clientMessageId`, `text`, and `createdAt`. Keep the same UUID and text for a retry. Conflicting reuse returns `409 CLIENT_MESSAGE_ID_CONFLICT`. A new message on a rejected request returns `409 INVALID_STATE`.
+- The optional Socket.IO connection uses the API origin, `/socket.io`, the default namespace, and `withCredentials: true`. Refetch the inbox on `notifications.changed` and the relevant conversation on `chat.changed` with `{customRequestId}`. Refresh on reconnect and keep REST polling available. [Realtime setup and behavior](../architecture/realtime.md)
+
 ## What changed in v1.3?
 
 - Money fields use PostgreSQL `NUMERIC(12,2)` and **JSON decimal strings** (e.g. `"150.00"`, denominated in `SYP`), replacing integer `*Minor` amounts. Backend computes/validates all prices; never trust price amounts sent by the browser.

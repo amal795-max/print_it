@@ -20,6 +20,7 @@ import { ProductImagesModule } from './product-images/product-images.module.js';
 import { ProductVariantsModule } from './product-variants/product-variants.module.js';
 import { ProductsModule } from './products/products.module.js';
 import { MonitoringModule } from './monitoring/monitoring.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { MonitoringModule } from './monitoring/monitoring.module.js';
     ProductsModule,
     ProductVariantsModule,
     ProductImagesModule,
+    RealtimeModule,
     MonitoringModule.register(),
   ],
   providers: [

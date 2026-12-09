@@ -48,7 +48,7 @@ async function recordDdl() {
   return statements;
 }
 
-it('discovers the ordered migrations including extended notifications and their outbox', () => {
+it('discovers the ordered migrations including extended notifications, their outbox, and chat', () => {
   const filenames = readdirSync(new URL('./migrations/', import.meta.url))
     .filter((file) => file.endsWith('.ts'))
     .sort();
@@ -68,6 +68,7 @@ it('discovers the ordered migrations including extended notifications and their 
     '1795824007000-AddAccountRecovery.ts',
     '1795824008000-ExtendNotifications.ts',
     '1795824009000-CreateNotificationEmailOutbox.ts',
+    '1795824010000-CreateCustomRequestMessages.ts',
   ]);
 });
 

@@ -241,13 +241,19 @@ export class CustomRequestsService {
 
     return this.dataSource.transaction(async (manager) => {
       const request = await this.lockRequest(manager, { id });
-      if (request.status !== reviewSourceStatus[status])
+      const resumed =
+        status === 'UNDER_REVIEW' && request.status === 'NEEDS_INFO';
+      if (!resumed && request.status !== reviewSourceStatus[status])
         throw invalidTransition();
       const customer = await loadCustomerSummary(manager, request.customerId);
+      const reviewCycle = resumed
+        ? request.reviewCycle + 1
+        : request.reviewCycle;
 
       await manager.update(CustomRequest, id, {
         status,
-        reviewNote,
+        reviewCycle,
+        reviewNote: status === 'UNDER_REVIEW' ? null : reviewNote,
         rejectionReason,
         updatedAt: new Date(),
       });
@@ -255,7 +261,7 @@ export class CustomRequestsService {
         type: `REQUEST_${status}`,
         recipientId: request.customerId,
         customRequestId: request.id,
-        reviewCycle: request.reviewCycle,
+        reviewCycle,
       });
       const updated = await this.findRequest(
         { id },

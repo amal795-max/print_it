@@ -6,7 +6,11 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
-import request, { type Test as HttpTest } from 'supertest';
+import type { Server } from 'node:http';
+import request, {
+  type Response as HttpResponse,
+  type Test as HttpTest,
+} from 'supertest';
 import { DataSource, type QueryRunner } from 'typeorm';
 import { expect, vi } from 'vitest';
 import { OtpMailDeliveryService } from '../../src/authentication/otp/otp-mail-delivery.service.js';
@@ -17,6 +21,7 @@ import {
   LocalAttachmentStorage,
 } from '../../src/custom-requests/attachment-storage.js';
 import { configureHttp } from '../../src/http.config.js';
+import { RealtimeServer } from '../../src/realtime/realtime.server.js';
 import { User } from '../../src/users/user.entity.js';
 import { hashUserPassword } from '../../src/users/user-password.js';
 
@@ -36,6 +41,8 @@ export function createPostgresHarness({
   mockPayments = false,
   orderNotificationsRedisPort,
   sessionRedisPort,
+  sessionMaxAgeMs = 86_400_000,
+  realtimeOrigin,
   otpMailDelivery,
 }: {
   attachmentDirectory?: string;
@@ -43,6 +50,8 @@ export function createPostgresHarness({
   mockPayments?: boolean;
   orderNotificationsRedisPort?: number;
   sessionRedisPort?: number;
+  sessionMaxAgeMs?: number;
+  realtimeOrigin?: string;
   otpMailDelivery?: Pick<OtpMailDeliveryService, 'send'>;
 } = {}) {
   let maintenance: DataSource | undefined;
@@ -116,7 +125,9 @@ export function createPostgresHarness({
       vi.stubEnv('SESSION_SECRET', randomUUID());
       vi.stubEnv('PASSWORD_RESET_SECRET', undefined);
       vi.stubEnv('SESSION_NAME', 'sid');
-      vi.stubEnv('SESSION_MAX_AGE', '86400000');
+      vi.stubEnv('SESSION_MAX_AGE', String(sessionMaxAgeMs));
+      vi.stubEnv('REALTIME_ENABLED', String(realtimeOrigin !== undefined));
+      vi.stubEnv('REALTIME_ALLOWED_ORIGINS', realtimeOrigin);
       vi.stubEnv('CSRF_DISABLED', 'false');
       vi.stubEnv('SHIPPING_FEE_SYP', '4.75');
       vi.stubEnv('MOCK_PAYMENTS_ENABLED', String(mockPayments));
@@ -155,12 +166,17 @@ export function createPostgresHarness({
       app = module.createNestApplication({ logger: false });
       const config = app.get(ConfigService);
       app.use(helmet());
-      app.use(
-        await createSessionMiddleware(config, (close) => {
+      const sessionMiddleware = await createSessionMiddleware(
+        config,
+        (close) => {
           closeSessions = close;
-        }),
+        },
       );
+      app.use(sessionMiddleware);
       await configureHttp(app, config.get<string>('FRONTEND_URL'));
+      app
+        .get(RealtimeServer)
+        .attach(app.getHttpServer() as Server, sessionMiddleware);
       await app.listen(httpPort, postgres.host);
       return app;
     },
@@ -195,6 +211,7 @@ export async function raceWhileLocked(
   dataSource: DataSource,
   lock: (locker: QueryRunner) => Promise<unknown>,
   requests: [HttpTest, HttpTest],
+  { queueInOrder = false } = {},
 ) {
   const locker = dataSource.createQueryRunner();
   try {
@@ -203,12 +220,8 @@ export async function raceWhileLocked(
     const [{ pid }]: { pid: number }[] = await locker.query(
       'SELECT pg_backend_pid() AS pid',
     );
-    const pending = requests.map((test) =>
-      Promise.resolve(test.timeout({ deadline: 4_000 })),
-    );
-    const settled = Promise.allSettled(pending);
-    try {
-      await expect
+    const waitForBlocked = (count: number) =>
+      expect
         .poll(
           async () => {
             // A row waiter can queue behind the other HTTP transaction.
@@ -230,10 +243,20 @@ export async function raceWhileLocked(
           },
           { timeout: 2_500 },
         )
-        .toBe(requests.length);
+        .toBe(count);
+    const pending: Promise<HttpResponse>[] = [];
+    try {
+      for (const test of requests) {
+        const response = Promise.resolve(test.timeout({ deadline: 4_000 }));
+        pending.push(response);
+        // Observe failures while waiting for the row lock before collecting responses.
+        void response.catch(() => undefined);
+        if (queueInOrder) await waitForBlocked(pending.length);
+      }
+      if (!queueInOrder) await waitForBlocked(requests.length);
     } finally {
       await locker.rollbackTransaction();
-      await settled;
+      await Promise.allSettled(pending);
     }
     return Promise.all(pending);
   } finally {
@@ -278,7 +301,10 @@ export async function createAuthFixtures(app: INestApplication) {
       .expect(200);
     const response = await agent.get(csrfPath).expect(200);
     const token: string = response.body.csrfToken;
-    return { agent, token, anonymousToken };
+    const cookies: unknown = response.headers['set-cookie'];
+    const value: unknown = Array.isArray(cookies) ? cookies[0] : cookies;
+    if (typeof value !== 'string') throw new Error('Expected a session cookie');
+    return { agent, token, anonymousToken, cookie: value.split(';')[0] };
   }
 
   return { client, password, seedUser, signIn };

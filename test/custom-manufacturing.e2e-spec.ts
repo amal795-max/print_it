@@ -429,6 +429,101 @@ describe('Custom manufacturing with migrated PostgreSQL', () => {
     );
   });
 
+  it('resumes repeated review cycles and serializes admin resume with customer resubmission', async () => {
+    const customer = await auth.seedUser();
+    const owner = await auth.signIn(customer);
+    const admin = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
+    const { id } = await submit(owner);
+    const requests = dataSource.getRepository(CustomRequest);
+    const notices = dataSource.getRepository(Notification);
+    const needsInfo = () =>
+      admin.agent
+        .patch(`${adminRequestsPath}/${id}`)
+        .set('X-CSRF-Token', admin.token)
+        .send({ status: 'NEEDS_INFO', reviewNote: 'Send dimensions' })
+        .expect(200);
+
+    await review(admin, id).expect(200);
+    await needsInfo();
+    await admin.agent
+      .patch(`${adminRequestsPath}/${id}`)
+      .set('X-CSRF-Token', admin.token)
+      .send({ status: 'UNDER_REVIEW', title: 'Forbidden admin edit' })
+      .expect(400);
+    await review(admin, id)
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({
+          status: 'UNDER_REVIEW',
+          title,
+          reviewNote: null,
+        }),
+      );
+    await review(admin, id).expect(409);
+
+    const editedTitle = 'Customer resubmission';
+    for (const customerFirst of [false, true]) {
+      await needsInfo();
+      const resume = review(admin, id);
+      const resubmit = owner.agent
+        .patch(`${requestsPath}/${id}`)
+        .set('X-CSRF-Token', owner.token)
+        .field('title', editedTitle)
+        .field('status', 'SUBMITTED');
+      const results = await raceWhileLocked(
+        dataSource,
+        (runner) =>
+          runner.query(
+            'SELECT id FROM custom_requests WHERE id = $1 FOR UPDATE',
+            [id],
+          ),
+        customerFirst ? [resubmit, resume] : [resume, resubmit],
+        { queueInOrder: true },
+      );
+      expect(results.map(({ status }) => status)).toEqual(
+        customerFirst ? [200, 200] : [200, 409],
+      );
+      expect(await requests.findOneByOrFail({ id })).toMatchObject({
+        status: 'UNDER_REVIEW',
+        reviewCycle: customerFirst ? 3 : 2,
+        title: customerFirst ? editedTitle : title,
+        reviewNote: null,
+      });
+    }
+    expect(
+      (
+        await notices.find({
+          where: { customRequestId: id, type: 'REQUEST_UNDER_REVIEW' },
+          order: { eventKey: 'ASC' },
+        })
+      ).map(({ eventKey }) => eventKey),
+    ).toEqual(
+      [0, 1, 2, 3].map((cycle) => `REQUEST_UNDER_REVIEW:${id}:${cycle}`),
+    );
+    expect(
+      await notices.countBy({
+        customRequestId: id,
+        type: 'REQUEST_RESUBMITTED',
+      }),
+    ).toBe(1);
+    const outbox = await dataSource
+      .getRepository(NotificationEmailOutbox)
+      .find({
+        relations: { notification: true },
+      });
+    expect(outbox.map(({ notification }) => notification.type)).toEqual([
+      'REQUEST_NEEDS_INFO',
+      'REQUEST_NEEDS_INFO',
+      'REQUEST_NEEDS_INFO',
+    ]);
+
+    const {
+      body: { id: quotedId },
+    } = await issue(admin, id).expect(201);
+    expect(quotedId).toBeDefined();
+    await review(admin, id).expect(409);
+  });
+
   it('expires a quote once across competing sweeps and decisions, without historical notifications', async () => {
     const owner = await auth.signIn(await auth.seedUser());
     const admin = await auth.signIn(await auth.seedUser(UserRole.ADMIN));

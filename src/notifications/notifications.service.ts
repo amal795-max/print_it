@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, type Repository } from 'typeorm';
+import { RealtimeEvents } from '../realtime/realtime-events.js';
 import { Notification } from './notification.entity.js';
 import {
   toNotificationResponse,
@@ -22,6 +23,7 @@ export class NotificationsService {
   constructor(
     @InjectRepository(Notification)
     private readonly notifications: Repository<Notification>,
+    @Optional() private readonly realtime?: RealtimeEvents,
   ) {}
 
   async list(
@@ -59,10 +61,12 @@ export class NotificationsService {
   ): Promise<NotificationResponseDto> {
     const where = { id, ...inbox(recipientId, scope) };
     // PostgreSQL rechecks the unread predicate after waiting for a concurrent writer.
-    await this.notifications.update(
+    const result = await this.notifications.update(
       { ...where, readAt: IsNull() },
       { readAt: () => 'statement_timestamp()' },
     );
+    if (result.affected)
+      this.realtime?.publish({ event: 'notifications.changed', recipientId });
     const row = await this.notifications.findOneBy(where);
     if (!row) throw new NotFoundException('Notification not found');
     return toNotificationResponse(row, scope);
@@ -76,6 +80,8 @@ export class NotificationsService {
       { ...inbox(recipientId, scope), readAt: IsNull() },
       { readAt: () => 'statement_timestamp()' },
     );
+    if (result.affected)
+      this.realtime?.publish({ event: 'notifications.changed', recipientId });
     return { updatedCount: result.affected ?? 0 };
   }
 }

@@ -31,6 +31,25 @@ tags:
 - name: Admin - Requests
 - name: Admin - Orders
 - name: Notifications
+x-realtime:
+  protocol: Socket.IO
+  path: /socket.io
+  namespace: /
+  description: Optional server-to-client invalidation events for verified cookie sessions on configured
+    origins. Refresh REST on connect, reconnect and relevant events. REST works with realtime disabled.
+  events:
+    notifications.changed:
+      description: No payload. Refresh the session owner’s inbox and unread count.
+    chat.changed:
+      description: Refresh messages for this request. Sent to the request owner and verified administrators.
+      payload:
+        type: object
+        required:
+          - customRequestId
+        properties:
+          customRequestId:
+            type: string
+            format: uuid
 paths:
   /auth/csrf-token:
     get:
@@ -978,6 +997,158 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /custom-requests/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Custom request ID.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Custom Requests
+      summary: List custom request messages
+      operationId: customerListCustomRequestMessages
+      description: Requires the verified CUSTOMER who owns the request. Messages are ordered by createdAt
+        descending, then ID descending. Rejected requests remain readable.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Message page.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequestMessagesPage"
+        "400":
+          description: Invalid pagination parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Session missing, expired, or revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: The session must be verified and have the required role. Writes also require CSRF.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Custom request not found or inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      tags:
+        - Custom Requests
+      summary: Send a custom request message
+      operationId: customerCreateCustomRequestMessage
+      description: Requires the verified CUSTOMER who owns the request and a valid session-bound CSRF token.
+        The server sets the sender from the session. Repeating the same clientMessageId and trimmed text
+        for the same sender and request returns the original message, including after rejection. A rejected
+        request accepts no new messages.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCustomRequestMessage"
+      responses:
+        "201":
+          description: Message created or original message returned for an identical retry.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequestMessage"
+        "400":
+          description: Invalid message fields.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Session missing, expired, or revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: The session must be verified and have the required role. Writes also require CSRF.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Custom request not found or inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: CLIENT_MESSAGE_ID_CONFLICT for different text with the same sender and request key, or
+            INVALID_STATE for a new message on a rejected request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "415":
+          description: Expected application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
   /custom-requests/{id}/attachments/{attachmentId}/content:
     get:
       tags:
@@ -2143,13 +2314,12 @@ paths:
     patch:
       tags:
       - Admin - Requests
-      summary: Start review / ask for info / reject
+      summary: Start or resume review, request more information, or reject
       operationId: adminReviewCustomRequest
-      description: 'Allowed SUBMITTED→UNDER_REVIEW, UNDER_REVIEW→NEEDS_INFO (reviewNote required), UNDER_REVIEW→REJECTED
-        (rejectionReason required). No generic QUOTED update; issue quote to reach QUOTED.
-
-
-        Requires authenticated ADMIN session.'
+      description: Requires a verified ADMIN session and a valid session-bound CSRF token. Set UNDER_REVIEW
+        from SUBMITTED or NEEDS_INFO. Entering UNDER_REVIEW clears the earlier review note. Resuming from
+        NEEDS_INFO starts a new review cycle. From UNDER_REVIEW, set NEEDS_INFO with a reviewNote or REJECTED
+        with a rejectionReason. The quote workflow is required to reach QUOTED.
       security:
       - sessionCookie: []
       parameters:
@@ -2198,6 +2368,158 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /admin/custom-requests/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Custom request ID.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Admin - Requests
+      summary: List custom request messages
+      operationId: adminListCustomRequestMessages
+      description: Requires a verified ADMIN session. Messages are ordered by createdAt descending, then ID
+        descending. Rejected requests remain readable.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Message page.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequestMessagesPage"
+        "400":
+          description: Invalid pagination parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Session missing, expired, or revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: The session must be verified and have the required role. Writes also require CSRF.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Custom request not found or inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      tags:
+        - Admin - Requests
+      summary: Send a custom request message
+      operationId: adminCreateCustomRequestMessage
+      description: Requires a verified ADMIN session and a valid session-bound CSRF token. The server sets the
+        sender from the session. Repeating the same clientMessageId and trimmed text for the same sender
+        and request returns the original message, including after rejection. A rejected request accepts no
+        new messages.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCustomRequestMessage"
+      responses:
+        "201":
+          description: Message created or original message returned for an identical retry.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomRequestMessage"
+        "400":
+          description: Invalid message fields.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Session missing, expired, or revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: The session must be verified and have the required role. Writes also require CSRF.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Custom request not found or inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: CLIENT_MESSAGE_ID_CONFLICT for different text with the same sender and request key, or
+            INVALID_STATE for a new message on a rejected request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "415":
+          description: Expected application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
   /admin/custom-requests/{id}/quotes:
     post:
       tags:
@@ -3454,6 +3776,85 @@ components:
             every value UUID belonging to this request.
       description: Allowed only when NEEDS_INFO; updates fields and images and atomically returns to SUBMITTED.
         No draft; minimum 1 and maximum 5 images retained.
+    CreateCustomRequestMessage:
+      type: object
+      required:
+        - clientMessageId
+        - text
+      additionalProperties: false
+      properties:
+        clientMessageId:
+          type: string
+          format: uuid
+          description: Generate one UUID per message and reuse it for retries in the same conversation.
+        text:
+          type: string
+          minLength: 1
+          description: Plain text. The server trims whitespace and accepts 1–2000 characters after trimming.
+    CustomRequestMessage:
+      type: object
+      required:
+        - id
+        - customRequestId
+        - senderId
+        - senderRole
+        - clientMessageId
+        - text
+        - createdAt
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        customRequestId:
+          type: string
+          format: uuid
+        senderId:
+          type: string
+          format: uuid
+        senderRole:
+          type: string
+          enum:
+            - CUSTOMER
+            - ADMIN
+        clientMessageId:
+          type: string
+          format: uuid
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        createdAt:
+          type: string
+          format: date-time
+    CustomRequestMessagesPage:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomRequestMessage"
+        pagination:
+          type: object
+          required:
+            - page
+            - limit
+            - total
+          properties:
+            page:
+              type: integer
+              minimum: 1
+              maximum: 1000000
+            limit:
+              type: integer
+              minimum: 1
+              maximum: 100
+            total:
+              type: integer
+              minimum: 0
     AdminStartReviewInput:
       type: object
       required:

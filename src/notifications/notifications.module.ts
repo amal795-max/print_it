@@ -1,5 +1,6 @@
 import { ConfigModule } from '@nestjs/config';
 import { NotificationWriter } from './notification-writer.js';
+import { RealtimeEventsModule } from '../realtime/realtime-events.js';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthenticationModule } from '../authentication/authentication.module.js';
@@ -11,6 +12,7 @@ import { NotificationsService } from './notifications.service.js';
   imports: [
     ConfigModule,
     AuthenticationModule,
+    RealtimeEventsModule,
     TypeOrmModule.forFeature([Notification]),
   ],
   controllers: [NotificationsController],
