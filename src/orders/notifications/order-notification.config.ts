@@ -9,7 +9,8 @@ export function orderNotificationConfig(config: ConfigService) {
   if (
     config.get<string>('ORDER_NOTIFICATIONS_ENABLED') !== 'true' ||
     (environment !== 'development' && environment !== 'test') ||
-    config.get<string>('RENDER')
+    config.get<string>('RENDER') ||
+    !isLocalAddress(config.get<string>('DB_HOST'))
   ) {
     return { enabled: false } as const;
   }

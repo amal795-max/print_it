@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -7,10 +8,12 @@ import { createServer, type Socket } from 'node:net';
 import { DataSource } from 'typeorm';
 import { describe, expect, it } from 'vitest';
 import { UserRole } from '../src/authentication/roles/user-role.enum.js';
+import { NotificationEmailRelay } from '../src/notifications/notification-email-relay.js';
+import { NotificationEmailOutbox } from '../src/notifications/notification-email-outbox.entity.js';
 import { Notification } from '../src/notifications/notification.entity.js';
 import { OrderNotificationProducer } from '../src/orders/notifications/order-notification.producer.js';
 import {
-  orderNotificationJobId,
+  workflowNotificationJobId,
   orderNotificationQueue,
 } from '../src/orders/notifications/order-notification.job.js';
 import { Order } from '../src/orders/order.entity.js';
@@ -104,43 +107,39 @@ describe.skipIf(!redisPortText)(
       });
       try {
         const { app, dataSource, orderId, advance } = await setupOrder(harness);
-        const transition = {
-          orderId,
-          from: 'CONFIRMED',
-          to: 'READY_FOR_DELIVERY',
-        } as const;
-        const jobId = orderNotificationJobId(transition);
-        expect(
-          (
-            await inspect.getJobs([
-              'wait',
-              'active',
-              'delayed',
-              'completed',
-              'failed',
-            ])
-          ).filter((job) => job.id?.startsWith(orderId)),
-        ).toHaveLength(0);
         await advance('DELIVERED').expect(409);
+        await advance('READY_FOR_DELIVERY').expect(200);
+        const outbox = dataSource.getRepository(NotificationEmailOutbox);
+        expect(await outbox.count()).toBe(0);
+        await advance('SHIPPED').expect(200);
+        await advance('SHIPPED').expect(409);
+        const notification = await dataSource
+          .getRepository(Notification)
+          .findOneByOrFail({
+            orderId,
+            orderStatus: 'SHIPPED',
+          });
+        const jobId = workflowNotificationJobId(notification.id);
         expect(await inspect.getJob(jobId)).toBeUndefined();
+        expect(await outbox.count()).toBe(1);
 
-        const response = await advance(transition.to).expect(200);
-        expect(response.body).toMatchObject({
-          id: orderId,
-          status: transition.to,
+        const producer = new OrderNotificationProducer(app.get(ConfigService));
+        const relay = new NotificationEmailRelay(dataSource, producer);
+        // Model a crash after a lease was claimed and Redis accepted the job.
+        await outbox.update(notification.id, {
+          claimToken: randomUUID(),
+          availableAt: new Date(Date.now() - 1_000),
         });
-        await advance(transition.to).expect(409);
-        await app.get(OrderNotificationProducer).enqueue(transition);
-        await expect(
-          dataSource.getRepository(Notification).findBy({ orderId }),
-        ).resolves.toMatchObject([{ orderStatus: transition.to, readAt: null }]);
-        const waiting = (await inspect.getWaiting()).filter((job) =>
-          job.id?.startsWith(orderId),
+        await producer.enqueue(notification);
+        await Promise.all([relay.runBatch(), relay.runBatch()]);
+        expect(await outbox.count()).toBe(0);
+        const waiting = (await inspect.getWaiting()).filter(
+          (job) => job.id === jobId,
         );
         expect(waiting).toHaveLength(1);
         expect(waiting[0]).toMatchObject({
           id: jobId,
-          data: transition,
+          data: { notificationId: notification.id },
           attemptsMade: 0,
         });
 
@@ -148,7 +147,9 @@ describe.skipIf(!redisPortText)(
         await locker.startTransaction();
         let log = '';
         try {
-          await locker.query('LOCK TABLE orders IN ACCESS EXCLUSIVE MODE');
+          await locker.query(
+            'LOCK TABLE notifications IN ACCESS EXCLUSIVE MODE',
+          );
           const worker = spawn(
             process.execPath,
             ['dist/orders/notifications/order-notification.worker.js'],
@@ -201,9 +202,13 @@ describe.skipIf(!redisPortText)(
             );
             expect(log).not.toContain('@example.test');
 
-            const invalid = await inspect.add('invalid-job', transition, {
-              attempts: 3,
-            });
+            const invalid = await inspect.add(
+              'invalid-job',
+              { notificationId: notification.id },
+              {
+                attempts: 3,
+              },
+            );
             await expect.poll(() => invalid.getState()).toBe('failed');
             const failed = await inspect.getJob(invalid.id!);
             expect(failed).toMatchObject({
@@ -240,17 +245,28 @@ describe.skipIf(!redisPortText)(
         orderNotificationsRedisPort: address.port,
       });
       try {
-        const { dataSource, orderId, advance } = await setupOrder(harness);
-        const { body } = await advance('IN_PROGRESS')
-          .timeout(3_000)
-          .expect(200);
-        expect(body).toMatchObject({ id: orderId, status: 'IN_PROGRESS' });
+        const { app, dataSource, orderId, advance } = await setupOrder(harness);
+        await advance('READY_FOR_DELIVERY').expect(200);
+        const { body } = await advance('SHIPPED').timeout(3_000).expect(200);
+        expect(body).toMatchObject({ id: orderId, status: 'SHIPPED' });
         await expect(
           dataSource.getRepository(Order).findOneBy({ id: orderId }),
-        ).resolves.toMatchObject({ status: 'IN_PROGRESS' });
+        ).resolves.toMatchObject({ status: 'SHIPPED' });
+        const notification = await dataSource
+          .getRepository(Notification)
+          .findOneByOrFail({ orderId, orderStatus: 'SHIPPED' });
+        const outbox = dataSource.getRepository(NotificationEmailOutbox);
         await expect(
-          dataSource.getRepository(Notification).findBy({ orderId }),
-        ).resolves.toMatchObject([{ orderStatus: 'IN_PROGRESS', readAt: null }]);
+          outbox.findOneBy({ notificationId: notification.id }),
+        ).resolves.toMatchObject({ attempts: 0 });
+        const relay = new NotificationEmailRelay(
+          dataSource,
+          new OrderNotificationProducer(app.get(ConfigService)),
+        );
+        await relay.runBatch();
+        await expect(
+          outbox.findOneBy({ notificationId: notification.id }),
+        ).resolves.toMatchObject({ attempts: 1, claimToken: null });
         await expect.poll(() => sockets.size).toBe(0);
       } finally {
         for (const socket of sockets) socket.destroy();

@@ -1,3 +1,4 @@
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { resolve } from 'node:path';
@@ -18,6 +19,7 @@ import { RequestAttachment } from './request-attachment.entity.js';
 @Module({
   imports: [
     AuthenticationModule,
+    NotificationsModule,
     StorageModule,
     TypeOrmModule.forFeature([CustomRequest, RequestAttachment]),
   ],

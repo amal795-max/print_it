@@ -146,7 +146,7 @@ describe('Notifications HTTP contract', () => {
       .expect('Cache-Control', 'private, no-store')
       .expect(200, { count: 1 });
     expect(repository.findAndCount).toHaveBeenCalledExactlyOnceWith({
-      where: { recipientId: user.id },
+      where: { recipientId: user.id, type: 'ORDER_STATUS_CHANGED' },
       order: { createdAt: 'DESC', id: 'DESC' },
       skip: 0,
       take: 20,

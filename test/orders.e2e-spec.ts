@@ -302,6 +302,13 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
     await expect(
       dataSource.getRepository(Order).findOneByOrFail({ id: owned.id }),
     ).resolves.toMatchObject({ status: 'CANCELLED' });
+    const notices = await dataSource
+      .getRepository(Notification)
+      .findBy({ orderId: owned.id });
+    expect(notices.map(({ type }) => type).sort()).toEqual([
+      'ORDER_CANCELLED',
+      'ORDER_CREATED',
+    ]);
   });
 
   it('limits fulfillment to Admin and advances a stock order after one simulated payment', async () => {
@@ -545,6 +552,7 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
     const notifications = dataSource.getRepository(Notification);
     const [notification, ...duplicates] = await notifications.findBy({
       orderId,
+      type: 'ORDER_STATUS_CHANGED',
     });
     expect(duplicates).toEqual([]);
     expect(notification).toMatchObject({
@@ -592,7 +600,9 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
       dataSource.getRepository(Order).findOneByOrFail({ id: orderId }),
     ).resolves.toMatchObject({ status: 'CONFIRMED' });
     await expect(
-      dataSource.getRepository(Notification).countBy({ orderId }),
+      dataSource
+        .getRepository(Notification)
+        .countBy({ orderId, type: 'ORDER_STATUS_CHANGED' }),
     ).resolves.toBe(0);
     await customer.agent
       .get(`${notificationsPath}/unread-count`)
@@ -603,7 +613,9 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
     );
     await advance().expect(200);
     await expect(
-      dataSource.getRepository(Notification).countBy({ orderId }),
+      dataSource
+        .getRepository(Notification)
+        .countBy({ orderId, type: 'ORDER_STATUS_CHANGED' }),
     ).resolves.toBe(1);
   });
 
@@ -643,7 +655,7 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
       { createdAt: newer },
     );
     const stored = await notifications.find({
-      where: { orderId },
+      where: { orderId, type: 'ORDER_STATUS_CHANGED' },
       order: { createdAt: 'DESC', id: 'DESC' },
     });
     expect(stored).toHaveLength(3);
@@ -789,6 +801,17 @@ describe('Catalog Orders with migrated PostgreSQL', () => {
     await expect(
       variants.findOneByOrFail({ id: hinge.id }),
     ).resolves.toMatchObject({ stockQuantity: 3 });
+    const notices = await dataSource
+      .getRepository(Notification)
+      .findBy({ orderId });
+    expect(notices.map(({ type }) => type).sort()).toEqual([
+      'ORDER_CREATED',
+      'PAYMENT_FAILED',
+      'PAYMENT_SUCCEEDED',
+    ]);
+    expect(
+      notices.filter(({ paymentAttemptId }) => paymentAttemptId),
+    ).toHaveLength(2);
   });
 
   it('rolls back stock and the payment row if PostgreSQL rejects order confirmation', async () => {

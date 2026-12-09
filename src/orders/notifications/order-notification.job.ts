@@ -26,3 +26,16 @@ export const orderNotificationJobOptions = {
   removeOnComplete: { age: 86_400, count: 1_000 },
   removeOnFail: { age: 86_400, count: 1_000 },
 } satisfies JobsOptions;
+
+export const workflowNotificationJob = 'workflow-notification-email';
+
+export interface WorkflowNotificationJob {
+  notificationId: string;
+}
+
+export type NotificationEmailJob =
+  OrderStatusTransition | WorkflowNotificationJob;
+
+export function workflowNotificationJobId(notificationId: string) {
+  return `notification-${notificationId}`;
+}

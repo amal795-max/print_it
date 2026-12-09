@@ -12,7 +12,10 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
-import { NotificationsPageQueryDto } from './notifications.dto.js';
+import {
+  NotificationScopeQueryDto,
+  NotificationsPageQueryDto,
+} from './notifications.dto.js';
 import { NotificationsService } from './notifications.service.js';
 
 const notificationIdPipe = new ParseUUIDPipe({
@@ -55,15 +58,22 @@ export class NotificationsController {
 
   @Get('unread-count')
   @Header('Cache-Control', 'private, no-store')
-  unreadCount(@CurrentUser('id') recipientId: string) {
-    return this.notifications.unreadCount(recipientId);
+  unreadCount(
+    @CurrentUser('id') recipientId: string,
+    @Query() query: NotificationScopeQueryDto,
+  ) {
+    return this.notifications.unreadCount(recipientId, query.scope);
   }
 
   @Patch('read-all')
   @Header('Cache-Control', 'private, no-store')
-  markAllRead(@CurrentUser('id') recipientId: string, @Req() request: Request) {
+  markAllRead(
+    @CurrentUser('id') recipientId: string,
+    @Req() request: Request,
+    @Query() query: NotificationScopeQueryDto,
+  ) {
     rejectBody(request);
-    return this.notifications.markAllRead(recipientId);
+    return this.notifications.markAllRead(recipientId, query.scope);
   }
 
   @Patch(':id/read')
@@ -72,8 +82,9 @@ export class NotificationsController {
     @CurrentUser('id') recipientId: string,
     @Param('id', notificationIdPipe) id: string,
     @Req() request: Request,
+    @Query() query: NotificationScopeQueryDto,
   ) {
     rejectBody(request);
-    return this.notifications.markRead(recipientId, id);
+    return this.notifications.markRead(recipientId, id, query.scope);
   }
 }

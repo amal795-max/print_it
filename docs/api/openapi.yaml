@@ -2403,10 +2403,11 @@ paths:
         - Notifications
       summary: List my notifications
       operationId: listNotifications
-      description: List notifications for the verified session user by createdAt descending, then UUID descending. Empty pages return an empty data array. Total counts all notifications for the recipient.
+      description: List notifications for the verified session user by createdAt descending, then UUID descending. Empty pages return an empty data array. Total counts notifications in the requested scope.
       security:
         - sessionCookie: []
       parameters:
+        - $ref: "#/components/parameters/NotificationScope"
         - name: page
           in: query
           schema:
@@ -2423,7 +2424,7 @@ paths:
             default: 20
       responses:
         "200":
-          description: Page of notifications for the current recipient.
+          description: Page of notifications in the requested scope for the current recipient.
           headers:
             Cache-Control:
               schema:
@@ -2479,9 +2480,11 @@ paths:
       description: Counts unread notifications for the verified session user. Clients can poll every 30–60 seconds.
       security:
         - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NotificationScope"
       responses:
         "200":
-          description: Unread count for the current recipient.
+          description: Unread count in the requested scope for the current recipient.
           headers:
             Cache-Control:
               schema:
@@ -2493,6 +2496,12 @@ paths:
                 $ref: "#/components/schemas/NotificationUnreadCount"
               example:
                 count: 1
+        "400":
+          description: Invalid notification scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           description: Authentication required.
           content:
@@ -2521,6 +2530,7 @@ paths:
       security:
         - sessionCookie: []
       parameters:
+        - $ref: "#/components/parameters/NotificationScope"
         - name: id
           in: path
           required: true
@@ -2549,7 +2559,7 @@ paths:
                 readAt: 2026-12-06T12:31:00.000Z
                 createdAt: 2026-12-06T12:30:00.000Z
         "400":
-          description: Unexpected request body.
+          description: Unexpected request body or invalid notification scope.
           content:
             application/json:
               schema:
@@ -2567,7 +2577,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404":
-          description: Notification not found for the current recipient.
+          description: Notification not found in the requested scope for the current recipient.
           content:
             application/json:
               schema:
@@ -2584,10 +2594,11 @@ paths:
         - Notifications
       summary: Mark all my notifications as read
       operationId: markAllNotificationsRead
-      description: Send no request body. Only unread notifications for the verified session user are updated. Repeating the operation returns zero when no new notifications are unread.
+      description: Send no request body. Only unread notifications in the requested scope are updated. Repeating the operation returns zero when no new notifications are unread.
       security:
         - sessionCookie: []
       parameters:
+        - $ref: "#/components/parameters/NotificationScope"
         - $ref: "#/components/parameters/CsrfHeader"
       responses:
         "200":
@@ -2604,7 +2615,7 @@ paths:
               example:
                 updatedCount: 1
         "400":
-          description: Unexpected request body.
+          description: Unexpected request body or invalid notification scope.
           content:
             application/json:
               schema:
@@ -2637,6 +2648,14 @@ components:
         The default name is sid and can be configured with SESSION_NAME. A truly cross-site frontend deployment
         requires a separate decision on cookie settings, CORS, and HTTPS.
   parameters:
+    NotificationScope:
+      name: scope
+      in: query
+      required: false
+      description: Omit for the legacy fulfillment inbox. Use all for the expanded inbox, including fulfillment.
+      schema:
+        type: string
+        enum: [all]
     CsrfHeader:
       name: X-CSRF-Token
       in: header
@@ -4354,6 +4373,10 @@ components:
             $ref: '#/components/schemas/FieldError'
       additionalProperties: true
     Notification:
+      oneOf:
+        - $ref: '#/components/schemas/LegacyNotification'
+        - $ref: '#/components/schemas/ExpandedNotification'
+    LegacyNotification:
       type: object
       additionalProperties: false
       required:
@@ -4375,6 +4398,80 @@ components:
           type: string
           enum:
             - ORDER_STATUS_CHANGED
+        title:
+          type: string
+        message:
+          type: string
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    ExpandedNotification:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - orderId
+        - customRequestId
+        - quoteId
+        - paymentAttemptId
+        - type
+        - title
+        - message
+        - readAt
+        - createdAt
+      allOf:
+        - anyOf:
+            - properties:
+                type:
+                  not:
+                    enum: [QUOTE_ISSUED, QUOTE_DECLINED, QUOTE_EXPIRED, QUOTE_ACCEPTED]
+            - properties:
+                customRequestId:
+                  type: string
+                quoteId:
+                  type: string
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+          nullable: true
+        customRequestId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Always present and non-null for quote events. Use it for frontend quote navigation.
+        quoteId:
+          type: string
+          format: uuid
+          nullable: true
+        paymentAttemptId:
+          type: string
+          format: uuid
+          nullable: true
+        type:
+          type: string
+          enum:
+            - ORDER_STATUS_CHANGED
+            - REQUEST_SUBMITTED
+            - REQUEST_RESUBMITTED
+            - REQUEST_UNDER_REVIEW
+            - REQUEST_NEEDS_INFO
+            - REQUEST_REJECTED
+            - QUOTE_ISSUED
+            - QUOTE_DECLINED
+            - QUOTE_EXPIRED
+            - QUOTE_ACCEPTED
+            - ORDER_CREATED
+            - ORDER_CANCELLED
+            - PAYMENT_FAILED
+            - PAYMENT_SUCCEEDED
         title:
           type: string
         message:

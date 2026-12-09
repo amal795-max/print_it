@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UserRole } from '../../authentication/roles/user-role.enum.js';
 import type { Order } from '../order.entity.js';
 import {
+  workflowNotificationJob,
+  workflowNotificationJobId,
+  type NotificationEmailJob,
   orderNotificationJob,
   orderNotificationJobId,
   type OrderStatusTransition,
@@ -33,7 +36,10 @@ afterEach(() => vi.restoreAllMocks());
 describe('order notification worker processor', () => {
   it('rejects an invalid ID, unsupported transition or mismatched job name without querying', async () => {
     const findOne = vi.fn();
-    const processJob = createOrderNotificationProcessor({ findOne });
+    const processJob = createOrderNotificationProcessor(
+      { findOne },
+      { findOne: vi.fn() },
+    );
     const invalidJobs = [
       { ...jobFixture, id: 'unexpected' },
       { ...jobFixture, name: 'otp' },
@@ -52,7 +58,7 @@ describe('order notification worker processor', () => {
     const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     const findOne = vi.fn().mockResolvedValue(order);
     await expect(
-      createOrderNotificationProcessor({ findOne })(job),
+      createOrderNotificationProcessor({ findOne }, { findOne: vi.fn() })(job),
     ).resolves.toBe('dry-run');
     expect(findOne).toHaveBeenCalledExactlyOnceWith({
       where: { id: order.id },
@@ -88,7 +94,11 @@ describe('order notification worker processor', () => {
     const findOne = vi.fn().mockResolvedValue(current);
     const send = vi.fn();
     await expect(
-      createOrderNotificationProcessor({ findOne }, send)(job),
+      createOrderNotificationProcessor(
+        { findOne },
+        { findOne: vi.fn() },
+        send,
+      )(job),
     ).resolves.toBe(result);
     expect(send).not.toHaveBeenCalled();
   });
@@ -107,7 +117,11 @@ describe('order notification worker processor', () => {
       .fn()
       .mockRejectedValueOnce(new Error('private SMTP details'))
       .mockResolvedValueOnce(undefined);
-    const processJob = createOrderNotificationProcessor({ findOne }, send);
+    const processJob = createOrderNotificationProcessor(
+      { findOne },
+      { findOne: vi.fn() },
+      send,
+    );
 
     for (const message of [
       'Order notification lookup failed',
@@ -128,4 +142,77 @@ describe('order notification worker processor', () => {
       text: `Your order ${order.id} moved from READY_FOR_DELIVERY to SHIPPED.`,
     });
   });
+});
+
+it.each([
+  ['REQUEST_SUBMITTED', null, false],
+  ['REQUEST_RESUBMITTED', null, false],
+  ['REQUEST_UNDER_REVIEW', null, false],
+  ['REQUEST_NEEDS_INFO', null, true],
+  ['REQUEST_REJECTED', null, true],
+  ['QUOTE_ISSUED', null, true],
+  ['QUOTE_DECLINED', null, false],
+  ['QUOTE_EXPIRED', null, false],
+  ['QUOTE_ACCEPTED', null, false],
+  ['ORDER_CREATED', null, false],
+  ['ORDER_CANCELLED', null, false],
+  ['PAYMENT_FAILED', null, false],
+  ['PAYMENT_SUCCEEDED', null, false],
+  ['ORDER_STATUS_CHANGED', 'IN_PROGRESS', false],
+  ['ORDER_STATUS_CHANGED', 'READY_FOR_DELIVERY', false],
+  ['ORDER_STATUS_CHANGED', 'SHIPPED', true],
+  ['ORDER_STATUS_CHANGED', 'DELIVERED', false],
+])(
+  'applies the workflow email allowlist to %s %s',
+  async (type, orderStatus, allowed) => {
+    const send = vi.fn();
+    const processor = createOrderNotificationProcessor(
+      { findOne: vi.fn() },
+      {
+        findOne: vi
+          .fn()
+          .mockResolvedValue({
+            type,
+            orderStatus,
+            title: 'Title',
+            message: 'Message',
+            recipient: customer,
+          }),
+      },
+      send,
+    );
+    const workflow = {
+      id: workflowNotificationJobId(transition.orderId),
+      name: workflowNotificationJob,
+      data: { notificationId: transition.orderId },
+    } as Job<NotificationEmailJob>;
+    await expect(processor(workflow)).resolves.toBe(
+      allowed ? 'sent' : 'skipped-ineligible',
+    );
+    expect(send).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  },
+);
+
+it.each([
+  ['CONFIRMED', 'IN_PROGRESS'],
+  ['IN_PROGRESS', 'READY_FOR_DELIVERY'],
+  ['SHIPPED', 'DELIVERED'],
+] as const)('skips legacy queued %s to %s', async (from, to) => {
+  const data = { ...transition, from, to };
+  const findOne = vi.fn();
+  const send = vi.fn();
+  const processor = createOrderNotificationProcessor(
+    { findOne },
+    { findOne },
+    send,
+  );
+  await expect(
+    processor({
+      ...jobFixture,
+      id: orderNotificationJobId(data),
+      data,
+    } as Job<NotificationEmailJob>),
+  ).resolves.toBe('skipped-ineligible');
+  expect(findOne).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
 });

@@ -73,6 +73,7 @@ const quoteRepository = {
   ),
 };
 const manager = {
+  query: vi.fn().mockResolvedValue([]),
   findOne: vi.fn(
     async (
       entity: unknown,
@@ -722,18 +723,31 @@ describe('Quotes HTTP API', () => {
     expect(storedOrder).toBeUndefined();
   });
 
-  it('rejects expired decisions at the server without an order', async () => {
-    const issued = await issue(await login(admin)).expect(201);
-    stored!.expiresAt = new Date(Date.now());
-    const conflict = await decide(await login(owner), issued.body.id, {
-      status: 'ACCEPTED',
-      shippingAddress,
-      expectedShippingFee: fixtureShippingFee,
-    }).expect(409);
-    expect(conflict.body.error).toMatchObject({ code: 'INVALID_STATE' });
-    expect(stored!.status).toBe('SENT');
-    expect(storedOrder).toBeUndefined();
-  });
+  it.each(['SENT', 'EXPIRED'] as const)(
+    'returns the same expiry conflict for a %s quote without creating an order',
+    async (status) => {
+      const issued = await issue(await login(admin)).expect(201);
+      stored!.expiresAt = new Date(Date.now());
+      stored!.status = status;
+      const customer = await login(owner);
+      const conflict = await decide(customer, issued.body.id, {
+        status: 'ACCEPTED',
+        shippingAddress,
+        expectedShippingFee: fixtureShippingFee,
+      }).expect(409);
+      const preview = await customer.agent
+        .get(previewPath(issued.body.id))
+        .expect(409);
+      for (const response of [conflict, preview]) {
+        expect(response.body.error).toMatchObject({
+          code: 'INVALID_STATE',
+          message: 'Quote has expired',
+        });
+      }
+      expect(stored!.status).toBe(status);
+      expect(storedOrder).toBeUndefined();
+    },
+  );
 
   it('returns the same order for repeated and concurrent acceptance', async () => {
     const issued = await issue(await login(admin)).expect(201);

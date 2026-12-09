@@ -22,7 +22,7 @@ const expectedColumns = {
     'id product_id sku material color price unit_cost currency fulfillment_mode stock_quantity estimated_production_days is_active created_at updated_at',
   product_images: 'id product_id storage_key alt_text sort_order created_at',
   custom_requests:
-    'id customer_id source_request_id type title description quantity preferred_material preferred_color measurements_mm status review_note rejection_reason created_at updated_at',
+    'id customer_id source_request_id type title description quantity preferred_material preferred_color measurements_mm status review_cycle review_note rejection_reason created_at updated_at',
   request_attachments:
     'id request_id storage_key original_filename mime_type size_bytes created_at',
   quotes:
@@ -35,7 +35,7 @@ const expectedColumns = {
     'id order_id status amount currency idempotency_key failure_reason created_at',
   order_item_reviews: 'id order_item_id customer_id rating comment created_at',
   notifications:
-    'id recipient_id order_id type order_status title message read_at created_at',
+    'id recipient_id order_id custom_request_id quote_id payment_attempt_id event_key type order_status title message read_at created_at',
 };
 
 describe('database foundation metadata', () => {
@@ -43,12 +43,13 @@ describe('database foundation metadata', () => {
     await dataSource.loadMetadata();
   });
 
-  it('registers sixteen tables and preserves the existing column mappings', () => {
+  it('registers seventeen tables and preserves the existing column mappings', () => {
     expect(
       dataSource.entityMetadatas.map((metadata) => metadata.tableName).sort(),
     ).toEqual(
       [
         'users',
+        'notification_email_outbox',
         'account_rate_limits',
         'password_reset_challenges',
         'user_favorite_products',
@@ -168,6 +169,28 @@ describe('database foundation metadata', () => {
         ['order_item_reviews', 'customer_id', 'users', 'id', 'RESTRICT'],
         ['notifications', 'recipient_id', 'users', 'id', 'CASCADE'],
         ['notifications', 'order_id', 'orders', 'id', 'CASCADE'],
+        [
+          'notifications',
+          'custom_request_id',
+          'custom_requests',
+          'id',
+          'CASCADE',
+        ],
+        ['notifications', 'quote_id', 'quotes', 'id', 'CASCADE'],
+        [
+          'notifications',
+          'payment_attempt_id',
+          'payment_attempts',
+          'id',
+          'CASCADE',
+        ],
+        [
+          'notification_email_outbox',
+          'notification_id',
+          'notifications',
+          'id',
+          'CASCADE',
+        ],
         ['password_reset_challenges', 'user_id', 'users', 'id', 'CASCADE'],
       ].sort(),
     );

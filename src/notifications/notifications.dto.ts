@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsInt, Max, Min } from 'class-validator';
+import { Equals, IsInt, IsOptional, Max, Min } from 'class-validator';
 import type { Notification, NotificationType } from './notification.entity.js';
 
 function queryInteger({ value }: { value: unknown }): unknown {
@@ -8,7 +8,13 @@ function queryInteger({ value }: { value: unknown }): unknown {
     : value;
 }
 
-export class NotificationsPageQueryDto {
+export class NotificationScopeQueryDto {
+  @IsOptional()
+  @Equals('all')
+  scope?: 'all';
+}
+
+export class NotificationsPageQueryDto extends NotificationScopeQueryDto {
   @Transform(queryInteger)
   @IsInt()
   @Min(1)
@@ -24,7 +30,10 @@ export class NotificationsPageQueryDto {
 
 export interface NotificationResponseDto {
   id: string;
-  orderId: string;
+  orderId: string | null;
+  customRequestId?: string | null;
+  quoteId?: string | null;
+  paymentAttemptId?: string | null;
   type: NotificationType;
   title: string;
   message: string;
@@ -45,18 +54,25 @@ export interface NotificationsReadAllResponseDto {
   updatedCount: number;
 }
 
-export function toNotificationResponse({
-  id,
-  orderId,
-  type,
-  title,
-  message,
-  readAt,
-  createdAt,
-}: Notification): NotificationResponseDto {
+export function toNotificationResponse(
+  {
+    id,
+    orderId,
+    customRequestId,
+    quoteId,
+    paymentAttemptId,
+    type,
+    title,
+    message,
+    readAt,
+    createdAt,
+  }: Notification,
+  scope?: 'all',
+): NotificationResponseDto {
   return {
     id,
     orderId,
+    ...(scope === 'all' ? { customRequestId, quoteId, paymentAttemptId } : {}),
     type,
     title,
     message,

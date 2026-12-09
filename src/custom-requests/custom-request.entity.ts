@@ -40,6 +40,7 @@ export interface MeasurementsMm {
   'custom_requests_status_check',
   "status IN ('SUBMITTED','UNDER_REVIEW','NEEDS_INFO','REJECTED','QUOTED')",
 )
+@Check('custom_requests_review_cycle_check', 'review_cycle >= 0')
 @Check('custom_not_self_source_ck', 'source_request_id IS DISTINCT FROM id')
 @Check(
   'needs_info_reason_ck',
@@ -101,6 +102,9 @@ export class CustomRequest {
 
   @Column({ type: 'varchar', length: 20, default: 'SUBMITTED' })
   status!: CustomRequestStatus;
+
+  @Column({ name: 'review_cycle', type: 'integer', default: 0 })
+  reviewCycle!: number;
 
   @Column({ name: 'review_note', type: 'text', nullable: true })
   reviewNote!: string | null;

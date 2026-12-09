@@ -6,7 +6,7 @@ import { CustomRequest } from '../custom-requests/custom-request.entity.js';
 import type { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { Quote } from '../quotes/quote.entity.js';
 import { User } from '../users/user.entity.js';
-import { OrderNotificationProducer } from './notifications/order-notification.producer.js';
+import { NotificationWriter } from '../notifications/notification-writer.js';
 import { Notification } from '../notifications/notification.entity.js';
 import { OrderItem } from './order-item.entity.js';
 import { Order } from './order.entity.js';
@@ -46,12 +46,17 @@ function setup(
     get: (key: string) =>
       key === 'SHIPPING_FEE_SYP' ? shippingFee : undefined,
   } as ConfigService;
-  const notifications = new OrderNotificationProducer(config);
+  const notifications = new NotificationWriter(config);
   return {
     manager,
     saved,
     notifications,
-    service: new OrdersService(config, repository, variantRepository, notifications),
+    service: new OrdersService(
+      config,
+      repository,
+      variantRepository,
+      notifications,
+    ),
   };
 }
 
@@ -274,6 +279,7 @@ describe('OrdersService', () => {
     const findOne = vi.fn().mockResolvedValue(null);
     const find = vi.fn().mockResolvedValue([variant]);
     const txManager = {
+      query: vi.fn().mockResolvedValue([]),
       create: vi.fn((_entity: unknown, values: object) => values),
       save: vi.fn(async (_entity: unknown, values: object | object[]) => {
         if (Array.isArray(values)) {
@@ -405,6 +411,7 @@ describe('OrdersService', () => {
       items: [],
     });
     const txManager = {
+      query: vi.fn().mockResolvedValue([]),
       findOne: vi.fn().mockResolvedValue(order),
       find: vi.fn().mockResolvedValue([]),
       save: vi.fn(async (_entity: unknown, values: object) => values),
@@ -514,7 +521,9 @@ describe('OrdersService', () => {
       null,
     ]);
     await expect(service.getForAdmin(order.id)).resolves.toEqual(page.data[0]);
-    await expect(service.getForAdmin(missing.id)).resolves.toEqual(page.data[2]);
+    await expect(service.getForAdmin(missing.id)).resolves.toEqual(
+      page.data[2],
+    );
     expect(findCustomer).toHaveBeenNthCalledWith(1, User, {
       where: { id: customer.id },
       select: customerSelect,
@@ -526,10 +535,12 @@ describe('OrdersService', () => {
         relationLoadStrategy: 'query',
       }),
     );
-    await expect(service.listForAdmin({ page: 2, limit: 20 })).resolves.toEqual({
-      data: [],
-      pagination: { page: 2, limit: 20, total: 3 },
-    });
+    await expect(service.listForAdmin({ page: 2, limit: 20 })).resolves.toEqual(
+      {
+        data: [],
+        pagination: { page: 2, limit: 20, total: 3 },
+      },
+    );
     expect(find).toHaveBeenCalledExactlyOnceWith(User, {
       where: { id: In([customer.id, missing.customerId]) },
       select: customerSelect,
@@ -567,6 +578,7 @@ describe('OrdersService', () => {
     });
     const customer = { id: order.customerId, ...contact };
     const txManager = {
+      query: vi.fn().mockResolvedValue([]),
       findOne: vi.fn((entity: unknown) => {
         expect(committed).toBe(false);
         return entity === Order ? order : { ...customer, isVerified: true };
@@ -585,12 +597,7 @@ describe('OrdersService', () => {
     const repository = {
       manager: { transaction },
     } as unknown as Repository<Order>;
-    const { service, notifications } = setup('20.00', repository);
-    const enqueue = vi
-      .spyOn(notifications, 'enqueue')
-      .mockImplementation(async () => {
-        expect(committed).toBe(true);
-      });
+    const { service } = setup('20.00', repository);
 
     const response = await service.advanceForAdmin(order.id, {
       status: 'IN_PROGRESS',
@@ -609,12 +616,8 @@ describe('OrdersService', () => {
       where: { id: customer.id },
       select: customerSelect,
     });
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith({
-      orderId: order.id,
-      from: 'CONFIRMED',
-      to: 'IN_PROGRESS',
-    });
     expect(txManager.insert).toHaveBeenCalledExactlyOnceWith(Notification, {
+      id: expect.any(String),
       recipientId: order.customerId,
       orderId: order.id,
       type: 'ORDER_STATUS_CHANGED',
@@ -625,7 +628,6 @@ describe('OrdersService', () => {
 
     order.status = 'CONFIRMED';
     committed = false;
-    enqueue.mockClear();
     const failedCommit = new Error('Transaction commit failed');
     transaction.mockImplementationOnce(async (work) => {
       await work(txManager);
@@ -634,7 +636,6 @@ describe('OrdersService', () => {
     await expect(
       service.advanceForAdmin(order.id, { status: 'IN_PROGRESS' }),
     ).rejects.toThrow(failedCommit);
-    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it('allows CONFIRMED→READY_FOR_DELIVERY when every item is IN_STOCK', async () => {
@@ -666,6 +667,7 @@ describe('OrdersService', () => {
       review: null,
     });
     const txManager = {
+      query: vi.fn().mockResolvedValue([]),
       findOne: vi.fn().mockResolvedValueOnce(order).mockResolvedValue(null),
       find: vi.fn().mockResolvedValue([item]),
       save: vi.fn(async (_entity: unknown, values: object) => values),
@@ -714,6 +716,7 @@ describe('OrdersService', () => {
       review: null,
     });
     const txManager = {
+      query: vi.fn().mockResolvedValue([]),
       findOne: vi.fn().mockResolvedValue(order),
       find: vi.fn().mockResolvedValue([item]),
       save: vi.fn(),

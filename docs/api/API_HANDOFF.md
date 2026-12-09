@@ -33,11 +33,13 @@ All paths below use the existing `/api/v1` prefix. Send the same verified sessio
 }
 ```
 
-After marking the example notification read, `readAt` becomes an ISO timestamp such as `"2026-12-06T12:31:00.000Z"`. Page defaults to 1 and accepts 1 through 1,000,000. Limit defaults to 20 and accepts 1 through 100. Supply one integer per parameter. The list sorts by `createdAt DESC, id DESC` and `total` counts all notifications for that inbox. Out-of-range result pages within the validated bounds return an empty `data` array. Poll the unread count every 30–60 seconds.
+After marking the example notification read, `readAt` becomes an ISO timestamp such as `"2026-12-06T12:31:00.000Z"`. Page defaults to 1 and accepts 1 through 1,000,000. Limit defaults to 20 and accepts 1 through 100. Supply one integer per parameter. The list sorts by `createdAt DESC, id DESC` and `total` counts all notifications in the requested scope. Out-of-range result pages within the validated bounds return an empty `data` array. Poll the unread count every 30–60 seconds.
 
 The verified session identifies the recipient for each query and update. Sending another user's notification ID returns the same `404 NOT_FOUND` as an absent ID, including for Admin sessions. Anonymous reads return `401`. For writes, the global CSRF guard may return `403 CSRF_TOKEN_INVALID` before authentication. Validation errors use the existing `{ "error": { "code", "message", "details" } }` envelope.
 
-Successful Admin advances of catalog or custom orders create Arabic notifications for `IN_PROGRESS`, `READY_FOR_DELIVERY`, `SHIPPED`, and `DELIVERED` under the existing transition rules. Existing orders start producing notifications on their next valid Admin advance. The backend is implemented and tested independently of the frontend UI. [Runtime Swagger](swagger.json) · [Local Swagger demo](../../README.md#in-app-notifications-swagger-demo)
+The default scope serves the existing Arabic fulfillment notifications for `IN_PROGRESS`, `READY_FOR_DELIVERY`, `SHIPPED`, and `DELIVERED`. Append `?scope=all` to **each** inbox operation to list, count, or mark expanded notifications as read. Expanded responses include nullable `orderId`, `customRequestId`, `quoteId`, and `paymentAttemptId`. Every quote event includes `customRequestId` for frontend quote navigation. Use `quoteId` when calling the quote API. Payment notifications link to the order and identify its attempt. Keep the same scope when refreshing unread counts or marking an item read.
+
+The expanded inbox records request review and resubmission, quote issuance, decision and expiry, order creation and cancellation, payment outcomes, and fulfillment. Quote acceptance and order creation share a single notification, as do successful payment and confirmation. Workflow email is a separate local channel for information requests, rejections, quote issuance, and shipments. [Runtime Swagger](swagger.json) · [Notification architecture](../architecture/notifications.md)
 
 ## What changed in v1.3?
 

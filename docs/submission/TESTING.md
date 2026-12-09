@@ -155,7 +155,7 @@ PRINT_IT_E2E_PG_PORT=55439 PRINT_IT_E2E_REDIS_PORT=56379 \
   npm run test:e2e -- test/order-notifications.e2e-spec.ts
 ```
 
-The suite starts a separate process from the built worker entry point. It verifies that checkout, payment, and a rejected Admin transition leave the queue empty. An approved transition creates one waiting job. A repeated enqueue with the same transition ID keeps that job unique. A brief table lock forces the first lookup to time out, and BullMQ moves the job through delayed retry to dry-run completion on attempt two. An invalid job reaches the failed state. A second test uses an unresponsive loopback socket to verify that the HTTP request still returns 200 and PostgreSQL retains the committed status.
+The suite starts a separate process from the built worker entry point. It verifies that shipment creates one durable outbox event and that concurrent relay passes recover an expired claim using the same BullMQ job ID. A brief table lock forces a lookup timeout, followed by a BullMQ retry and dry-run completion. It also checks that a stalled Redis socket leaves the HTTP shipment and inbox row committed while the outbox retains the event for retry.
 
 The worker receives `SIGTERM` and must exit with status 0. The suite closes its queue and PostgreSQL connections and the stalled TCP listener during teardown. The local verification stops both disposable services, and GitHub Actions removes its service containers when the job ends. [Manual demo](../../README.md#optional-local-order-notification-demo)
 
