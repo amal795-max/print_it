@@ -48,7 +48,7 @@ async function recordDdl() {
   return statements;
 }
 
-it('discovers eleven ordered migrations with Account Recovery last', () => {
+it('discovers the ordered migrations including extended notifications and their outbox', () => {
   const filenames = readdirSync(new URL('./migrations/', import.meta.url))
     .filter((file) => file.endsWith('.ts'))
     .sort();
@@ -66,6 +66,8 @@ it('discovers eleven ordered migrations with Account Recovery last', () => {
     '1795824005000-AddCustomRequestPreferences.ts',
     '1795824006000-CreateNotifications.ts',
     '1795824007000-AddAccountRecovery.ts',
+    '1795824008000-ExtendNotifications.ts',
+    '1795824009000-CreateNotificationEmailOutbox.ts',
   ]);
 });
 

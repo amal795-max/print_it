@@ -11,6 +11,12 @@ import {
   type NotificationUnreadCountResponseDto,
 } from './notifications.dto.js';
 
+function inbox(recipientId: string, scope?: 'all') {
+  return scope === 'all'
+    ? { recipientId }
+    : { recipientId, type: 'ORDER_STATUS_CHANGED' as const };
+}
+
 @Injectable()
 export class NotificationsService {
   constructor(
@@ -20,26 +26,27 @@ export class NotificationsService {
 
   async list(
     recipientId: string,
-    { page, limit }: NotificationsPageQueryDto,
+    { page, limit, scope }: NotificationsPageQueryDto,
   ): Promise<NotificationsPageResponseDto> {
     const [rows, total] = await this.notifications.findAndCount({
-      where: { recipientId },
+      where: inbox(recipientId, scope),
       order: { createdAt: 'DESC', id: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
     });
     return {
-      data: rows.map(toNotificationResponse),
+      data: rows.map((row) => toNotificationResponse(row, scope)),
       pagination: { page, limit, total },
     };
   }
 
   async unreadCount(
     recipientId: string,
+    scope?: 'all',
   ): Promise<NotificationUnreadCountResponseDto> {
     return {
       count: await this.notifications.countBy({
-        recipientId,
+        ...inbox(recipientId, scope),
         readAt: IsNull(),
       }),
     };
@@ -48,23 +55,25 @@ export class NotificationsService {
   async markRead(
     recipientId: string,
     id: string,
+    scope?: 'all',
   ): Promise<NotificationResponseDto> {
-    const scope = { id, recipientId };
+    const where = { id, ...inbox(recipientId, scope) };
     // PostgreSQL rechecks the unread predicate after waiting for a concurrent writer.
     await this.notifications.update(
-      { ...scope, readAt: IsNull() },
+      { ...where, readAt: IsNull() },
       { readAt: () => 'statement_timestamp()' },
     );
-    const row = await this.notifications.findOneBy(scope);
+    const row = await this.notifications.findOneBy(where);
     if (!row) throw new NotFoundException('Notification not found');
-    return toNotificationResponse(row);
+    return toNotificationResponse(row, scope);
   }
 
   async markAllRead(
     recipientId: string,
+    scope?: 'all',
   ): Promise<NotificationsReadAllResponseDto> {
     const result = await this.notifications.update(
-      { recipientId, readAt: IsNull() },
+      { ...inbox(recipientId, scope), readAt: IsNull() },
       { readAt: () => 'statement_timestamp()' },
     );
     return { updatedCount: result.affected ?? 0 };

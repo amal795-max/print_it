@@ -1,3 +1,4 @@
+import { NotificationWriter } from '../notifications/notification-writer.js';
 import {
   BadRequestException,
   ConflictException,
@@ -93,6 +94,7 @@ export class CustomRequestsService {
     private readonly attachments: Repository<RequestAttachment>,
     private readonly dataSource: DataSource,
     private readonly storage: AttachmentStorage,
+    private readonly notificationWriter: NotificationWriter,
   ) {}
 
   async create(
@@ -133,6 +135,12 @@ export class CustomRequestsService {
           request.id,
           storedPhotos,
         );
+        await this.notificationWriter.write(manager, {
+          type: 'REQUEST_SUBMITTED',
+          recipientId: request.customerId,
+          customRequestId: request.id,
+          reviewCycle: 0,
+        });
         request.quote = null;
         awaitingCommit = true;
         return request;
@@ -161,7 +169,10 @@ export class CustomRequestsService {
       status === undefined ? {} : { status },
       query,
     );
-    const customers = await loadCustomerSummaries(this.dataSource.manager, data);
+    const customers = await loadCustomerSummaries(
+      this.dataSource.manager,
+      data,
+    );
     return {
       data: data.map((request) =>
         toAdminCustomRequestResponse(
@@ -240,6 +251,12 @@ export class CustomRequestsService {
         rejectionReason,
         updatedAt: new Date(),
       });
+      await this.notificationWriter.write(manager, {
+        type: `REQUEST_${status}`,
+        recipientId: request.customerId,
+        customRequestId: request.id,
+        reviewCycle: request.reviewCycle,
+      });
       const updated = await this.findRequest(
         { id },
         manager.getRepository(CustomRequest),
@@ -302,13 +319,21 @@ export class CustomRequestsService {
             id: In(removeAttachmentIds),
           });
         }
+        const reviewCycle = request.reviewCycle + 1;
         await manager.update(CustomRequest, id, {
+          reviewCycle,
           title,
           description,
           quantity,
           measurementsMm,
           status: 'SUBMITTED',
           updatedAt: new Date(),
+        });
+        await this.notificationWriter.write(manager, {
+          type: 'REQUEST_RESUBMITTED',
+          recipientId: request.customerId,
+          customRequestId: request.id,
+          reviewCycle,
         });
         const updated = await this.findRequest(
           where,

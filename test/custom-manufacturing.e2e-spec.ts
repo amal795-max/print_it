@@ -9,6 +9,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { UserRole } from '../src/authentication/roles/user-role.enum.js';
 import { CustomRequest } from '../src/custom-requests/custom-request.entity.js';
 import { RequestAttachment } from '../src/custom-requests/request-attachment.entity.js';
+import { ConfigService } from '@nestjs/config';
+import { NotificationEmailOutbox } from '../src/notifications/notification-email-outbox.entity.js';
+import { NotificationWriter } from '../src/notifications/notification-writer.js';
+import { QuoteExpirySweep } from '../src/quotes/quote-expiry.sweep.js';
 import { Notification } from '../src/notifications/notification.entity.js';
 import { OrderItem } from '../src/orders/order-item.entity.js';
 import { Order } from '../src/orders/order.entity.js';
@@ -57,15 +61,18 @@ describe('Custom manufacturing with migrated PostgreSQL', () => {
   let dataSource: DataSource;
   let auth: Awaited<ReturnType<typeof createAuthFixtures>>;
   let photo: Buffer;
+  let sweep: QuoteExpirySweep;
 
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'print-it-custom-e2e-'));
     harness = createPostgresHarness({
       attachmentDirectory: directory,
       mockPayments: true,
+      orderNotificationsRedisPort: 1, // Enable outbox writes without running an email worker.
     });
     const app = await harness.start();
     dataSource = app.get(DataSource);
+    sweep = app.get(QuoteExpirySweep);
     auth = await createAuthFixtures(app);
     photo = await sharp({
       create: { width: 32, height: 32, channels: 3, background: '#5C8867' },
@@ -283,7 +290,9 @@ describe('Custom manufacturing with migrated PostgreSQL', () => {
     const { body: invalid } = await advance('READY_FOR_DELIVERY').expect(409);
     expect(invalid.error.code).toBe('INVALID_STATE');
     const notifications = dataSource.getRepository(Notification);
-    await expect(notifications.countBy({ orderId })).resolves.toBe(0);
+    await expect(
+      notifications.countBy({ orderId, type: 'ORDER_STATUS_CHANGED' }),
+    ).resolves.toBe(0);
     const fulfillmentStatuses = [
       'IN_PROGRESS',
       'READY_FOR_DELIVERY',
@@ -314,6 +323,284 @@ describe('Custom manufacturing with migrated PostgreSQL', () => {
     await expect(
       dataSource.getRepository(Quote).findOneByOrFail({ id: quoteId }),
     ).resolves.toMatchObject({ status: 'ACCEPTED' });
+  });
+
+  it('keeps new review cycles and scopes every inbox operation to its owner and view', async () => {
+    const owner = await auth.signIn(await auth.seedUser());
+    const other = await auth.signIn(await auth.seedUser());
+    const admin = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
+    const { id } = await submit(owner);
+    const needsInfo = () =>
+      admin.agent
+        .patch(`${adminRequestsPath}/${id}`)
+        .set('X-CSRF-Token', admin.token)
+        .send({ status: 'NEEDS_INFO', reviewNote: 'Send dimensions' });
+
+    await review(admin, id).expect(200);
+    await needsInfo().expect(200);
+    await needsInfo().expect(409);
+    await owner.agent
+      .patch(`${requestsPath}/${id}`)
+      .set('X-CSRF-Token', owner.token)
+      .field('title', title)
+      .field('status', 'SUBMITTED')
+      .expect(200);
+    await review(admin, id).expect(200);
+    await needsInfo().expect(200);
+    await owner.agent
+      .patch(`${requestsPath}/${id}`)
+      .set('X-CSRF-Token', owner.token)
+      .field('title', title)
+      .field('status', 'SUBMITTED')
+      .expect(200);
+    await review(admin, id).expect(200);
+    await admin.agent
+      .patch(`${adminRequestsPath}/${id}`)
+      .set('X-CSRF-Token', admin.token)
+      .send({ status: 'REJECTED', rejectionReason: 'Cannot manufacture' })
+      .expect(200);
+
+    const notices = dataSource.getRepository(Notification);
+    expect(
+      await notices.countBy({
+        customRequestId: id,
+        type: 'REQUEST_NEEDS_INFO',
+      }),
+    ).toBe(2);
+    expect(
+      await notices.countBy({
+        customRequestId: id,
+        type: 'REQUEST_UNDER_REVIEW',
+      }),
+    ).toBe(3);
+    const rejection = await notices.findOneByOrFail({
+      customRequestId: id,
+      type: 'REQUEST_REJECTED',
+    });
+    const path = '/api/v1/notifications';
+    await owner.agent
+      .get(path)
+      .expect(200, { data: [], pagination: { page: 1, limit: 20, total: 0 } });
+    await owner.agent.get(`${path}/unread-count`).expect(200, { count: 0 });
+    await owner.agent
+      .get(`${path}/unread-count?scope=all`)
+      .expect(200, { count: 9 });
+    await owner.agent.get(`${path}?scope=all&scope=all`).expect(400);
+    await owner.agent
+      .patch(`${path}/read-all`)
+      .set('X-CSRF-Token', owner.token)
+      .expect(200, { updatedCount: 0 });
+    await owner.agent
+      .patch(`${path}/${rejection.id}/read`)
+      .set('X-CSRF-Token', owner.token)
+      .expect(404);
+    await other.agent
+      .patch(`${path}/${rejection.id}/read?scope=all`)
+      .set('X-CSRF-Token', other.token)
+      .expect(404);
+    await owner.agent
+      .patch(`${path}/${rejection.id}/read?scope=all`)
+      .expect(403);
+    const { body } = await owner.agent
+      .patch(`${path}/${rejection.id}/read?scope=all`)
+      .set('X-CSRF-Token', owner.token)
+      .expect(200);
+    expect(body).toMatchObject({
+      type: 'REQUEST_REJECTED',
+      customRequestId: id,
+      orderId: null,
+      quoteId: null,
+      readAt: expect.any(String),
+    });
+    await owner.agent
+      .patch(`${path}/read-all?scope=all`)
+      .set('X-CSRF-Token', owner.token)
+      .expect(200, { updatedCount: 8 });
+    await owner.agent
+      .get(`${path}/unread-count?scope=all`)
+      .expect(200, { count: 0 });
+    const emitted = await dataSource
+      .getRepository(NotificationEmailOutbox)
+      .find({
+        relations: { notification: true },
+      });
+    expect(emitted.map(({ notification }) => notification.type).sort()).toEqual(
+      ['REQUEST_NEEDS_INFO', 'REQUEST_NEEDS_INFO', 'REQUEST_REJECTED'],
+    );
+  });
+
+  it('expires a quote once across competing sweeps and decisions, without historical notifications', async () => {
+    const owner = await auth.signIn(await auth.seedUser());
+    const admin = await auth.signIn(await auth.seedUser(UserRole.ADMIN));
+    const cutoff = new Date(Date.now() - 10_000);
+    const expired = await issueQuote(owner, admin);
+    const historical = await issueQuote(owner, admin);
+    const declined = await issueQuote(owner, admin);
+    const quotes = dataSource.getRepository(Quote);
+    const createdAt = new Date(Date.now() - 120_000);
+    await quotes.update(expired, {
+      createdAt,
+      expiresAt: new Date(Date.now() - 1_000),
+    });
+    await quotes.update(historical, {
+      createdAt,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+    await owner.agent
+      .patch(`${quotesPath}/${declined}`)
+      .set('X-CSRF-Token', owner.token)
+      .send({ status: 'DECLINED' })
+      .expect(200);
+
+    const locker = dataSource.createQueryRunner();
+    await locker.startTransaction();
+    try {
+      await locker.query('SELECT id FROM quotes WHERE id = $1 FOR UPDATE', [
+        expired,
+      ]);
+      await sweep.runBatch(cutoff);
+      expect(await quotes.findOneByOrFail({ id: expired })).toMatchObject({
+        status: 'SENT',
+      });
+      await locker.rollbackTransaction();
+    } finally {
+      await locker.release();
+    }
+
+    await Promise.all([
+      sweep.runBatch(cutoff),
+      sweep.runBatch(cutoff),
+      accept(owner, expired).expect(409),
+    ]);
+    expect(await quotes.findOneByOrFail({ id: expired })).toMatchObject({
+      status: 'EXPIRED',
+    });
+    expect(await quotes.findOneByOrFail({ id: historical })).toMatchObject({
+      status: 'SENT',
+    });
+    const notifications = dataSource.getRepository(Notification);
+    const row = await notifications.findOneByOrFail({
+      quoteId: expired,
+      type: 'QUOTE_EXPIRED',
+    });
+    expect(
+      await notifications.countBy({ quoteId: expired, type: 'QUOTE_EXPIRED' }),
+    ).toBe(1);
+    expect(
+      await notifications.countBy({
+        quoteId: historical,
+        type: 'QUOTE_EXPIRED',
+      }),
+    ).toBe(0);
+    expect(
+      await notifications.countBy({
+        quoteId: declined,
+        type: 'QUOTE_DECLINED',
+      }),
+    ).toBe(1);
+    const { body } = await owner.agent
+      .get('/api/v1/notifications?scope=all')
+      .expect(200);
+    expect(body.data).toContainEqual(
+      expect.objectContaining({
+        id: row.id,
+        customRequestId: row.customRequestId,
+        quoteId: expired,
+        orderId: null,
+      }),
+    );
+  });
+
+  it('deduplicates email rows and rolls back the workflow on outbox failure', async () => {
+    const user = await auth.seedUser();
+    const owner = await auth.signIn(user);
+    const adminUser = await auth.seedUser(UserRole.ADMIN);
+    const admin = await auth.signIn(adminUser);
+    const writer = new NotificationWriter(
+      new ConfigService({
+        NODE_ENV: 'test',
+        RENDER: '',
+        DB_HOST: '127.0.0.1',
+        ORDER_NOTIFICATIONS_ENABLED: 'true',
+        ORDER_NOTIFICATIONS_REDIS_HOST: '127.0.0.1',
+        ORDER_NOTIFICATIONS_REDIS_PORT: '56389',
+      }),
+    );
+    const { id } = await submit(owner);
+    await review(admin, id).expect(200);
+    const event = {
+      type: 'REQUEST_NEEDS_INFO',
+      recipientId: user.id,
+      customRequestId: id,
+      reviewCycle: 0,
+    } as const;
+    await dataSource.transaction(async (manager) => {
+      await writer.write(manager, event);
+      await writer.write(manager, event);
+    });
+    const outbox = dataSource.getRepository(NotificationEmailOutbox);
+    expect(await outbox.count()).toBe(1);
+    await dataSource.query(
+      'ALTER TABLE notification_email_outbox ADD CONSTRAINT e2e_reject_outbox CHECK (false) NOT VALID',
+    );
+    try {
+      await expect(
+        dataSource.transaction(async (manager) => {
+          await manager.update(CustomRequest, id, {
+            status: 'NEEDS_INFO',
+            reviewNote: 'Send dimensions',
+          });
+          await writer.write(manager, { ...event, reviewCycle: 1 });
+        }),
+      ).rejects.toMatchObject({
+        driverError: { constraint: 'e2e_reject_outbox' },
+      });
+    } finally {
+      await dataSource.query(
+        'ALTER TABLE notification_email_outbox DROP CONSTRAINT e2e_reject_outbox',
+      );
+    }
+    expect(
+      await dataSource.getRepository(CustomRequest).findOneByOrFail({ id }),
+    ).toMatchObject({ status: 'UNDER_REVIEW' });
+    expect(
+      await dataSource
+        .getRepository(Notification)
+        .countBy({ customRequestId: id, type: 'REQUEST_NEEDS_INFO' }),
+    ).toBe(1);
+    const { body: quote } = await issue(admin, id).expect(201);
+    await dataSource.transaction(async (manager) => {
+      await writer.write(manager, { ...event, reviewCycle: 1 });
+      await writer.write(manager, {
+        type: 'QUOTE_ISSUED',
+        recipientId: user.id,
+        customRequestId: id,
+        quoteId: quote.id,
+      });
+    });
+    const dispatched = await outbox.find({ relations: { notification: true } });
+    expect(
+      dispatched.map(({ notification }) => notification.type).sort(),
+    ).toEqual(['QUOTE_ISSUED', 'REQUEST_NEEDS_INFO', 'REQUEST_NEEDS_INFO']);
+    const hosted = new NotificationWriter(
+      new ConfigService({
+        NODE_ENV: 'test',
+        RENDER: 'true',
+        DB_HOST: '127.0.0.1',
+        ORDER_NOTIFICATIONS_ENABLED: 'true',
+        ORDER_NOTIFICATIONS_REDIS_HOST: '127.0.0.1',
+        ORDER_NOTIFICATIONS_REDIS_PORT: '1',
+      }),
+    );
+    await dataSource.transaction((manager) =>
+      hosted.write(manager, { ...event, reviewCycle: 2 }),
+    );
+    expect(await outbox.count()).toBe(3);
+    expect(
+      await dataSource
+        .getRepository(Notification)
+        .countBy({ customRequestId: id, type: 'REQUEST_NEEDS_INFO' }),
+    ).toBe(3);
   });
 
   it('persists exactly one quote when two Admins issue concurrently', async () => {

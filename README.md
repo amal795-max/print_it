@@ -119,9 +119,9 @@ The backend API is implemented independently of the customer and Admin frontends
 
 ## Optional local order notification demo
 
-The Admin fulfillment route can enqueue an order-status email after PostgreSQL commits the transition. The API waits up to one second for Redis to acknowledge the enqueue. A separate worker handles delivery. The queue defaults to disabled and is available only in `development` or `test`, with an explicit numeric loopback Redis address and port. Production mode and Render disable the feature. The worker also requires a numeric loopback `DB_HOST`.
+The API records eligible workflow emails in PostgreSQL with the customer notification. The separate worker relays pending events to Redis and handles delivery. Local workflow email is disabled by default and requires development or test mode with explicit numeric loopback PostgreSQL and Redis settings. Production mode and Render disable it.
 
-Use Node.js 22, Redis 7, and a migrated local PostgreSQL database with a verified Admin and a `CONFIRMED` order. Install dependencies with `npm ci` and run `npm run build` once. Start a disposable Redis instance in its own terminal.
+Use Node.js 22, Redis 7, and a migrated local PostgreSQL database with a verified Admin and a `READY_FOR_DELIVERY` order. Install dependencies with `npm ci` and run `npm run build` once. Start a disposable Redis instance in its own terminal.
 
 ```bash
 redis-server --bind 127.0.0.1 --port 56379 --save '' --appendonly no
@@ -145,10 +145,10 @@ export SESSION_STORE=memory SESSION_SECRET="$(openssl rand -hex 32)" PORT=3003
 node dist/main.js
 ```
 
-Leave the worker stopped for the first request so you can see the job waiting. In another terminal with `curl` and `jq`, enter the local fixture credentials and order ID. The request logs in, refreshes the CSRF token for the new session, and advances the order to `IN_PROGRESS`.
+Leave the worker stopped for the first request to leave the email event in the PostgreSQL outbox. In another terminal with `curl` and `jq`, enter the local fixture credentials and order ID. The request logs in, refreshes the CSRF token for the new session, and advances a ready order to `SHIPPED`.
 
 ```bash
-read -rp 'Confirmed order UUID: ' ORDER_ID
+read -rp 'Ready-for-delivery order UUID: ' ORDER_ID
 (
   set -euo pipefail
   api=http://127.0.0.1:3003/api/v1
@@ -165,13 +165,13 @@ read -rp 'Confirmed order UUID: ' ORDER_ID
   unset ADMIN_EMAIL ADMIN_PASSWORD
   token=$(csrf)
   curl -fsS -b "$cookies" -X PATCH -H "X-CSRF-Token: $token" \
-    -H 'Content-Type: application/json' -d '{"status":"IN_PROGRESS"}' \
+    -H 'Content-Type: application/json' -d '{"status":"SHIPPED"}' \
     "$api/admin/orders/$ORDER_ID" | jq '{id, status}'
 )
 QUEUE=bull:print-it-order-notifications
-JOB_ID="$ORDER_ID--CONFIRMED--IN_PROGRESS"
-redis-cli -h 127.0.0.1 -p 56379 LRANGE "$QUEUE:wait" 0 -1
 ```
+
+The PostgreSQL row identifies the pending email by `notification_id`. To inspect its Redis job after dispatch, set `JOB_ID` to `notification-<notification UUID>`.
 
 Start the separate worker in the terminal with the exported database and queue settings.
 
@@ -191,11 +191,10 @@ redis-cli -h 127.0.0.1 -p 56379 ZSCORE "$QUEUE:delayed" "$JOB_ID"
 
 Press `Ctrl+C` in the worker terminal to stop it. The worker handles `SIGINT` and `SIGTERM` and gives active work up to 15 seconds to finish shutting down. Press `Ctrl+C` in the Redis terminal after the demo. To see retries and a terminal failure with synthetic data, run the disposable-service test in the submission guide. [Local Redis and worker verification](docs/submission/TESTING.md#optional-local-order-notification-demo)
 
-Dry-run mode logs order and transition identifiers. For a controlled local SMTP check, set `ORDER_NOTIFICATIONS_SMTP_SEND=true` in the worker terminal with `NODE_ENV=development`, export `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` as appropriate, and restart the worker. Use a fixture customer address you control. `NODE_ENV=test` forces dry run even when the SMTP flag is set.
+Dry-run mode logs job identifiers. For a controlled local SMTP check, set `ORDER_NOTIFICATIONS_SMTP_SEND=true` in the worker terminal with `NODE_ENV=development`, export `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` as appropriate, and restart the worker. Use a fixture customer address you control. `NODE_ENV=test` forces dry run even when the SMTP flag is set.
 
-Each job contains the order ID and the actual previous and next statuses. The worker reads the current order and verified customer from PostgreSQL and skips an outdated status or an ineligible recipient. BullMQ uses at-least-once processing with three attempts and exponential delays of one and two seconds. The deterministic ID suppresses duplicates while the original job is retained. BullMQ prunes completed and failed jobs as new jobs finish, using a 24-hour age limit and a 1,000-job count limit for each state. If SMTP accepts a message and the worker fails before recording completion, a retry can send a duplicate.
+New jobs contain the persisted notification ID. The worker reloads the verified customer and applies the same four-event email policy as the outbox writer and relay. See the architecture note for retry behavior and deployment settings. [Notification architecture](docs/architecture/notifications.md)
 
-Email enqueue is best-effort after commit. A crash or Redis outage in that gap can lose the email job, and a timed-out Redis command may already have been accepted. The order update and in-app notification are already committed, and enqueue failures appear in the backend log.
 
 ## Verification
 

@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { NotificationWriter } from '../notifications/notification-writer.js';
 import { randomUUID } from 'node:crypto';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import { UserRole } from '../authentication/roles/user-role.enum.js';
@@ -20,6 +22,7 @@ const lifetimeMs = 604_800_000;
 
 function setup() {
   const manager = {
+    query: vi.fn().mockResolvedValue([]),
     findOne: vi.fn().mockResolvedValue({
       id: requestId,
       status: 'UNDER_REVIEW',
@@ -40,6 +43,9 @@ function setup() {
     repository as unknown as Repository<Quote>,
     { transaction } as unknown as DataSource,
     {} as OrdersService,
+    new NotificationWriter(
+      new ConfigService({ ORDER_NOTIFICATIONS_ENABLED: 'false' }),
+    ),
   );
   return { manager, repository, transaction, service };
 }

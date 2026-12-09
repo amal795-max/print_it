@@ -1,3 +1,4 @@
+import { NotificationWriter } from '../notifications/notification-writer.js';
 import {
   ConflictException,
   Injectable,
@@ -33,6 +34,7 @@ export class PaymentAttemptsService {
     @InjectRepository(Order) private readonly orders: Repository<Order>,
     @InjectRepository(PaymentAttempt)
     private readonly attempts: Repository<PaymentAttempt>,
+    private readonly notificationWriter: NotificationWriter,
   ) {}
 
   async list(customerId: string, orderId: string) {
@@ -130,6 +132,12 @@ export class PaymentAttemptsService {
           createdAt,
         }),
       );
+      await this.notificationWriter.write(manager, {
+        type: 'PAYMENT_FAILED',
+        recipientId: order.customerId,
+        orderId: order.id,
+        paymentAttemptId: attempt.id,
+      });
       return {
         replayed: false,
         body: paymentResult(attempt, order, items),
@@ -157,6 +165,12 @@ export class PaymentAttemptsService {
     });
     order.status = 'CONFIRMED';
     order.updatedAt = createdAt;
+    await this.notificationWriter.write(manager, {
+      type: 'PAYMENT_SUCCEEDED',
+      recipientId: order.customerId,
+      orderId: order.id,
+      paymentAttemptId: attempt.id,
+    });
     return {
       replayed: false,
       body: paymentResult(attempt, order, items),

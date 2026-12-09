@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { NotificationWriter } from '../notifications/notification-writer.js';
 import { randomUUID } from 'node:crypto';
 import {
   QueryFailedError,
@@ -43,6 +45,7 @@ function setup() {
     expiresAt: new Date('2026-12-08T10:00:00.000Z'),
   });
   const manager = {
+    query: vi.fn().mockResolvedValue([]),
     findOne: vi.fn(async (entity: unknown, options: { where: object }) => {
       if (entity === Quote) {
         return (options.where as { id: string }).id === quote.id ? quote : null;
@@ -75,6 +78,9 @@ function setup() {
     {} as Repository<Quote>,
     { transaction } as unknown as DataSource,
     orders as unknown as OrdersService,
+    new NotificationWriter(
+      new ConfigService({ ORDER_NOTIFICATIONS_ENABLED: 'false' }),
+    ),
   );
   return {
     customerId,

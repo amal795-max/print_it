@@ -8,14 +8,14 @@ import { buildPostgresOptions } from '../../config/database.config.js';
 import { mailConfig } from '../../config/mail.config.js';
 import { foundationEntities } from '../../database/foundation-entities.js';
 import { User } from '../../users/user.entity.js';
+import { Notification } from '../../notifications/notification.entity.js';
+import { NotificationEmailRelay } from '../../notifications/notification-email-relay.js';
+import { OrderNotificationProducer } from './order-notification.producer.js';
 import { Order } from '../order.entity.js';
-import {
-  isLocalAddress,
-  orderNotificationConfig,
-} from './order-notification.config.js';
+import { orderNotificationConfig } from './order-notification.config.js';
 import {
   orderNotificationQueue,
-  type OrderStatusTransition,
+  type NotificationEmailJob,
 } from './order-notification.job.js';
 import {
   createOrderNotificationProcessor,
@@ -27,7 +27,7 @@ const logger = new Logger('OrderNotificationWorker');
 async function run() {
   const config = new ConfigService();
   const settings = orderNotificationConfig(config);
-  if (!settings.enabled || !isLocalAddress(config.get('DB_HOST'))) {
+  if (!settings.enabled) {
     logger.error(
       'Start the worker in development or test with notifications enabled and explicit loopback Redis and PostgreSQL settings',
     );
@@ -58,10 +58,31 @@ async function run() {
       mail.defaults,
     );
 
-  let worker: Worker<OrderStatusTransition> | undefined;
+  const relay = new NotificationEmailRelay(
+    database,
+    new OrderNotificationProducer(config),
+  );
+  let relayTimer: ReturnType<typeof setInterval> | undefined;
+  let relayPending: Promise<void> | undefined;
+  function relayTick() {
+    if (relayPending) return;
+    relayPending = relay
+      .runBatch()
+      .catch(() =>
+        logger.error(
+          'Notification email relay batch failed and will be retried',
+        ),
+      )
+      .finally(() => {
+        relayPending = undefined;
+      });
+  }
+
+  let worker: Worker<NotificationEmailJob> | undefined;
   let stopping = false;
   const stop = () => {
     stopping = true;
+    clearInterval(relayTimer);
     setTimeout(() => {
       logger.error('Order notification worker shutdown timed out');
       process.exit(1);
@@ -72,10 +93,11 @@ async function run() {
     });
   };
   try {
-    worker = new Worker<OrderStatusTransition>(
+    worker = new Worker<NotificationEmailJob>(
       orderNotificationQueue,
       createOrderNotificationProcessor(
         database.getRepository(Order),
+        database.getRepository(Notification),
         transport && ((message) => transport.sendMail(message)),
       ),
       {
@@ -120,10 +142,16 @@ async function run() {
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
     await worker.waitUntilReady();
-    if (!stopping) await worker.run();
+    if (!stopping) {
+      relayTimer = setInterval(relayTick, 2_000);
+      relayTick();
+      await worker.run();
+    }
   } catch (error) {
     if (!stopping) throw error;
   } finally {
+    clearInterval(relayTimer);
+    await relayPending;
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
     try {

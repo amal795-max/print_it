@@ -1,77 +1,65 @@
-import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
+import type { Notification } from '../../notifications/notification.entity.js';
+import { workflowEmailEligible } from '../../notifications/notification-email-policy.js';
 import { orderNotificationConfig } from './order-notification.config.js';
 import {
-  orderNotificationJob,
-  orderNotificationJobId,
   orderNotificationJobOptions,
   orderNotificationQueue,
-  type OrderStatusTransition,
+  workflowNotificationJob,
+  workflowNotificationJobId,
+  type NotificationEmailJob,
 } from './order-notification.job.js';
 
 const enqueueTimeoutMs = 1_000;
 
-@Injectable()
 export class OrderNotificationProducer {
-  private readonly logger = new Logger(OrderNotificationProducer.name);
   private readonly settings: ReturnType<typeof orderNotificationConfig>;
 
   constructor(config: ConfigService) {
     this.settings = orderNotificationConfig(config);
-    if (this.settings.invalidRedis) {
-      this.logger.warn(
-        'Order notifications disabled: explicit loopback Redis host and port are required',
-      );
-    }
   }
 
-  async enqueue(transition: OrderStatusTransition): Promise<void> {
-    if (!this.settings.enabled) return;
+  async enqueue(
+    notification: Pick<Notification, 'id' | 'type' | 'orderStatus'>,
+  ): Promise<void> {
+    if (!workflowEmailEligible(notification)) return;
+    if (!this.settings.enabled)
+      throw new Error('Workflow email queue is disabled');
 
-    const jobId = orderNotificationJobId(transition);
-    let redis: Redis | undefined;
-    let queue: Queue<OrderStatusTransition> | undefined;
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Error('enqueue timed out');
+    const timeout = new Error('Workflow email enqueue timed out');
+    const redis = new Redis({
+      ...this.settings.connection,
+      connectTimeout: enqueueTimeoutMs,
+      enableOfflineQueue: false,
+      maxRetriesPerRequest: 0,
+      retryStrategy: () => null,
+    });
+    const queue = new Queue<NotificationEmailJob>(orderNotificationQueue, {
+      connection: redis,
+      skipMetasUpdate: true,
+    });
+    queue.on('error', () => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // An independent connection lets a timed-out transition disconnect without affecting other writes.
-      redis = new Redis({
-        ...this.settings.connection,
-        connectTimeout: enqueueTimeoutMs,
-        enableOfflineQueue: false,
-        maxRetriesPerRequest: 0,
-        retryStrategy: () => null,
-      });
-      queue = new Queue<OrderStatusTransition>(orderNotificationQueue, {
-        connection: redis,
-        skipMetasUpdate: true,
-      });
-      // Report failures once per transition without passing through raw Redis errors.
-      queue.on('error', () => {});
       await Promise.race([
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(timeout), enqueueTimeoutMs);
         }),
-        queue.add(orderNotificationJob, transition, {
-          ...orderNotificationJobOptions,
-          jobId,
-        }),
+        queue.add(
+          workflowNotificationJob,
+          { notificationId: notification.id },
+          {
+            ...orderNotificationJobOptions,
+            jobId: workflowNotificationJobId(notification.id),
+          },
+        ),
       ]);
-    } catch (error) {
-      const outcome = error === timeout ? 'timed out' : 'failed';
-      this.logger.warn(
-        `Order notification enqueue ${outcome} for ${jobId}; order status committed`,
-      );
     } finally {
       clearTimeout(timer);
-      redis?.disconnect();
-      void queue?.close().catch(() => {
-        this.logger.warn(
-          'Order notification producer could not close the queue',
-        );
-      });
+      redis.disconnect();
+      void queue.close().catch(() => undefined);
     }
   }
 }

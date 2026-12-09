@@ -77,8 +77,7 @@ const findCustomers = vi.fn(
   async (
     _entity: typeof User,
     options: { where: { id: FindOperator<string[]> } },
-  ) =>
-    users.filter(({ id }) => options.where.id.value.includes(id)),
+  ) => users.filter(({ id }) => options.where.id.value.includes(id)),
 );
 const findCustomer = vi.fn(
   async (_entity: typeof User, options: { where: { id: string } }) =>
@@ -181,6 +180,7 @@ const dataSource = {
           entity: new () => T,
           input: Partial<T>,
         ) => Object.assign(new entity(), input),
+        query: vi.fn().mockResolvedValue([]),
         save: async (input: CustomRequest | RequestAttachment[]) => {
           if (Array.isArray(input)) {
             const added = writeAttachments(input);

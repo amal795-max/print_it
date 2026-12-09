@@ -1,3 +1,4 @@
+import { NotificationWriter } from '../notifications/notification-writer.js';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
@@ -58,6 +59,7 @@ function setup(options?: {
   let failPaymentSave = false;
 
   const manager = {
+    query: vi.fn().mockResolvedValue([]),
     findOne: vi.fn(
       async (entity: unknown, query: { where: Record<string, string> }) =>
         entity === Order &&
@@ -153,6 +155,9 @@ function setup(options?: {
       dataSource,
       orderRepository,
       attemptRepository,
+      new NotificationWriter(
+        new ConfigService({ ORDER_NOTIFICATIONS_ENABLED: 'false' }),
+      ),
     ),
     setItems(value: OrderItem[]) {
       items = value;

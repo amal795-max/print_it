@@ -1,3 +1,4 @@
+import { NotificationEmailOutbox } from '../notifications/notification-email-outbox.entity.js';
 import { Category } from '../catalog/categories/entities/category.entity.js';
 import { Product } from '../products/entities/product.entity.js';
 import { ProductImage } from '../product-images/product-image.entity.js';
@@ -26,6 +27,7 @@ export const foundationEntities = [
   PaymentAttempt,
   OrderItemReview,
   Notification,
+  NotificationEmailOutbox,
   PasswordResetChallenge,
   AccountRateLimit,
 ];

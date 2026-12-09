@@ -1,3 +1,4 @@
+import { NotificationWriter } from '../notifications/notification-writer.js';
 import {
   BadRequestException,
   ConflictException,
@@ -25,6 +26,7 @@ export class QuotesService {
     @InjectRepository(Quote) private readonly quotes: Repository<Quote>,
     private readonly dataSource: DataSource,
     private readonly orders: OrdersService,
+    private readonly notificationWriter: NotificationWriter,
   ) {}
 
   async issue(requestId: string, adminId: string, input: CreateQuoteDto) {
@@ -67,6 +69,12 @@ export class QuotesService {
           await manager.update(CustomRequest, request.id, {
             status: 'QUOTED',
             updatedAt: createdAt,
+          });
+          await this.notificationWriter.write(manager, {
+            type: 'QUOTE_ISSUED',
+            recipientId: request.customerId,
+            customRequestId: request.id,
+            quoteId: quote.id,
           });
           return {
             ...toQuoteResponse(quote),
@@ -158,6 +166,12 @@ export class QuotesService {
       if (input.status === 'DECLINED') {
         await manager.update(Quote, quote.id, { status: 'DECLINED' });
         quote.status = 'DECLINED';
+        await this.notificationWriter.write(manager, {
+          type: 'QUOTE_DECLINED',
+          recipientId: request.customerId,
+          customRequestId: request.id,
+          quoteId: quote.id,
+        });
         return { quote: toQuoteResponse(quote), order: null };
       }
 
@@ -175,6 +189,13 @@ export class QuotesService {
         input.shippingAddress!,
         input.expectedShippingFee!,
       );
+      await this.notificationWriter.write(manager, {
+        type: 'QUOTE_ACCEPTED',
+        recipientId: request.customerId,
+        customRequestId: request.id,
+        quoteId: quote.id,
+        orderId: order.id,
+      });
       return { quote: toQuoteResponse(quote), order };
     });
   }
@@ -212,11 +233,14 @@ function invalidDecision(message: string) {
 }
 
 function assertDecidable(quote: Quote) {
+  if (
+    quote.status === 'EXPIRED' ||
+    (quote.status === 'SENT' && quote.expiresAt.getTime() <= Date.now())
+  ) {
+    throw invalidDecision('Quote has expired');
+  }
   if (quote.status !== 'SENT') {
     throw invalidDecision(`Quote is already ${quote.status}`);
-  }
-  if (quote.expiresAt.getTime() <= Date.now()) {
-    throw invalidDecision('Quote has expired');
   }
 }
 
