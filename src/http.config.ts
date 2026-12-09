@@ -171,9 +171,11 @@ export async function configureHttp(
   const customManufacturingPaths = new Set([
     '/custom-requests',
     '/custom-requests/{id}',
+    '/custom-requests/{id}/messages',
     '/custom-requests/{id}/attachments/{attachmentId}/content',
     '/admin/custom-requests',
     '/admin/custom-requests/{id}',
+    '/admin/custom-requests/{id}/messages',
     '/admin/custom-requests/{id}/quotes',
     '/quotes/{id}',
     '/quotes/{id}/shipping-preview',

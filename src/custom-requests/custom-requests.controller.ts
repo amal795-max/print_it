@@ -24,8 +24,14 @@ import { UserRole } from '../authentication/roles/user-role.enum.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { SessionUser } from '../common/interfaces/session.interface.js';
 import { storedFileResponse } from '../storage/stored-file-response.js';
+import { ChatJsonGuard } from './chat-json.guard.js';
 import { customRequestIdPipe } from './custom-request-id.pipe.js';
+import { CustomRequestMessagesService } from './custom-request-messages.service.js';
 import { CustomRequestsService } from './custom-requests.service.js';
+import {
+  CreateCustomRequestMessageDto,
+  CustomRequestMessagesPageDto,
+} from './dto/custom-request-message.dto.js';
 import {
   CreateCustomRequestDto,
   CustomRequestsPageDto,
@@ -82,7 +88,10 @@ function photoUpload(fieldLimit: number) {
 @Controller('custom-requests')
 @Roles(UserRole.CUSTOMER)
 export class CustomRequestsController {
-  constructor(private readonly requests: CustomRequestsService) {}
+  constructor(
+    private readonly requests: CustomRequestsService,
+    private readonly messages: CustomRequestMessagesService,
+  ) {}
 
   @Post()
   @UseGuards(MultipartFormGuard)
@@ -113,6 +122,27 @@ export class CustomRequestsController {
     @Param('id', customRequestIdPipe) id: string,
   ) {
     return this.requests.get(customerId, id);
+  }
+
+  @Get(':id/messages')
+  @Header('Cache-Control', 'private, no-store')
+  listMessages(
+    @Param('id', customRequestIdPipe) id: string,
+    @CurrentUser() user: SessionUser,
+    @Query() query: CustomRequestMessagesPageDto,
+  ) {
+    return this.messages.list(id, user, query);
+  }
+
+  @Post(':id/messages')
+  @UseGuards(ChatJsonGuard)
+  @Header('Cache-Control', 'private, no-store')
+  createMessage(
+    @Param('id', customRequestIdPipe) id: string,
+    @CurrentUser() user: SessionUser,
+    @Body() body: CreateCustomRequestMessageDto,
+  ) {
+    return this.messages.create(id, user, body);
   }
 
   @Patch(':id')

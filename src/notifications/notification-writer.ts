@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { orderNotificationConfig } from '../orders/notifications/order-notification.config.js';
 import { NotificationEmailOutbox } from './notification-email-outbox.entity.js';
@@ -13,6 +13,7 @@ import {
 } from './notification.entity.js';
 import { orderStatusNotificationText } from './order-status-notification.js';
 import type { AdminAdvanceOrderStatus } from '../orders/dto/admin-advance-order.dto.js';
+import { RealtimeEvents } from '../realtime/realtime-events.js';
 
 type Notice = { recipientId: string } & (
   | {
@@ -94,7 +95,10 @@ function eventKey(notice: Exclude<Notice, { type: 'ORDER_STATUS_CHANGED' }>) {
 export class NotificationWriter {
   private readonly emailEnabled: boolean;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    @Optional() private readonly realtime?: RealtimeEvents,
+  ) {
     this.emailEnabled = orderNotificationConfig(config).enabled;
   }
 
@@ -108,6 +112,12 @@ export class NotificationWriter {
     const inserted = await this.insert(manager, notice, id);
     if (queueEmail && inserted) {
       await manager.insert(NotificationEmailOutbox, { notificationId: id });
+    }
+    if (inserted) {
+      this.realtime?.publish(
+        { event: 'notifications.changed', recipientId: notice.recipientId },
+        manager.queryRunner,
+      );
     }
   }
 

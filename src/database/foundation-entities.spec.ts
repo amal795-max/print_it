@@ -25,6 +25,8 @@ const expectedColumns = {
     'id customer_id source_request_id type title description quantity preferred_material preferred_color measurements_mm status review_cycle review_note rejection_reason created_at updated_at',
   request_attachments:
     'id request_id storage_key original_filename mime_type size_bytes created_at',
+  custom_request_messages:
+    'id custom_request_id sender_id sender_role client_message_id text created_at',
   quotes:
     'id request_id admin_id quantity material unit_price total estimated_cost currency estimated_days notes status expires_at created_at',
   orders:
@@ -43,7 +45,7 @@ describe('database foundation metadata', () => {
     await dataSource.loadMetadata();
   });
 
-  it('registers seventeen tables and preserves the existing column mappings', () => {
+  it('registers eighteen tables and preserves the existing column mappings', () => {
     expect(
       dataSource.entityMetadatas.map((metadata) => metadata.tableName).sort(),
     ).toEqual(
@@ -146,6 +148,14 @@ describe('database foundation metadata', () => {
           'id',
           'RESTRICT',
         ],
+        [
+          'custom_request_messages',
+          'custom_request_id',
+          'custom_requests',
+          'id',
+          'CASCADE',
+        ],
+        ['custom_request_messages', 'sender_id', 'users', 'id', 'RESTRICT'],
         ['quotes', 'request_id', 'custom_requests', 'id', 'RESTRICT'],
         ['quotes', 'admin_id', 'users', 'id', 'RESTRICT'],
         ['orders', 'customer_id', 'users', 'id', 'RESTRICT'],

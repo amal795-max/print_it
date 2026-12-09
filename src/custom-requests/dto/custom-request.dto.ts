@@ -26,7 +26,7 @@ import type {
   MeasurementsMm,
 } from '../custom-request.entity.js';
 
-function formInteger({ value }: { value: unknown }): unknown {
+export function formInteger({ value }: { value: unknown }): unknown {
   return typeof value === 'string' && value.length > 0 && !/\D/.test(value)
     ? Number(value)
     : value;

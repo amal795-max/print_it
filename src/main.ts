@@ -1,17 +1,20 @@
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
+import type { Server } from 'node:http';
 import { AppModule } from './app.module.js';
 import { createSessionMiddleware } from './config/session.config.js';
 import { configureHttp } from './http.config.js';
 import { isMetricsEnabled } from './monitoring/monitoring.env.js';
+import { RealtimeServer } from './realtime/realtime.server.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const configService = app.get(ConfigService);
 
   app.use(helmet());
-  app.use(await createSessionMiddleware(configService));
+  const sessionMiddleware = await createSessionMiddleware(configService);
+  app.use(sessionMiddleware);
 
   if (configService.get<string>('NODE_ENV') === 'production') {
     const httpAdapter = app.getHttpAdapter();
@@ -20,6 +23,9 @@ async function bootstrap() {
 
   app.enableShutdownHooks();
   await configureHttp(app, configService.get<string>('FRONTEND_URL'));
+  app
+    .get(RealtimeServer)
+    .attach(app.getHttpServer() as Server, sessionMiddleware);
 
   const port = configService.get<string>('PORT') ?? process.env.PORT ?? '3003';
   await app.listen(port);

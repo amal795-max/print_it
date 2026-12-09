@@ -5,6 +5,7 @@ import { ProductImage } from '../product-images/product-image.entity.js';
 import { ProductVariant } from '../product-variants/product-variant.entity.js';
 import { UserFavoriteProduct } from '../catalog/user-favorite-product.entity.js';
 import { CustomRequest } from '../custom-requests/custom-request.entity.js';
+import { CustomRequestMessage } from '../custom-requests/custom-request-message.entity.js';
 import { RequestAttachment } from '../custom-requests/request-attachment.entity.js';
 import { Notification } from '../notifications/notification.entity.js';
 import { OrderItemReview } from '../orders/order-item-review.entity.js';
@@ -20,6 +21,7 @@ export const foundationEntities = [
   ProductImage,
   UserFavoriteProduct,
   CustomRequest,
+  CustomRequestMessage,
   RequestAttachment,
   Quote,
   Order,
