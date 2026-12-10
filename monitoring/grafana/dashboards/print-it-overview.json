@@ -28,7 +28,7 @@
       "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
       "targets": [
         {
-          "expr": "sum(rate(print_it_http_requests_total{status_code=~\"5..\"}[5m])) / clamp_min(sum(rate(print_it_http_requests_total[5m])), 1e-9)",
+          "expr": "((sum(rate(print_it_http_requests_total{job=\"print_it_backend\",status_code=~\"5..\"}[5m])) or (0 * sum(rate(print_it_http_requests_total{job=\"print_it_backend\"}[5m])))) / (sum(rate(print_it_http_requests_total{job=\"print_it_backend\"}[5m])) > 0)) and on() (up{job=\"print_it_backend\"} == 1)",
           "legendFormat": "5xx ratio",
           "refId": "A"
         }
@@ -136,6 +136,85 @@
           "refId": "C"
         }
       ]
+    },
+    {
+      "title": "Analytics cache lookups and errors",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 30 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(print_it_analytics_cache_total[1m]))",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Analytics cache hit ratio",
+      "description": "Hits divided by successful lookups (hits plus misses). No value when no lookup succeeds in the window.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 30 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "(sum(rate(print_it_analytics_cache_total{outcome=\"hit\"}[1m])) / (sum(rate(print_it_analytics_cache_total{outcome=~\"hit|miss\"}[1m])) > 0)) and on() (up{job=\"print_it_backend\"} == 1)",
+          "legendFormat": "hit ratio",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Analytics SQL latency",
+      "description": "Time awaiting the PostgreSQL analytics statement, including pool wait.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 38 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(print_it_analytics_sql_duration_seconds_bucket[1m])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(print_it_analytics_sql_duration_seconds_bucket[1m])))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(print_it_analytics_sql_duration_seconds_bucket[1m])))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "title": "Analytics endpoint latency",
+      "description": "Successful admin analytics GETs, including hits, misses, and PostgreSQL fallbacks.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 38 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(print_it_http_request_duration_seconds_bucket{method=\"GET\",route=\"/api/v1/admin/analytics/overview\",status_code=\"200\"}[1m])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(print_it_http_request_duration_seconds_bucket{method=\"GET\",route=\"/api/v1/admin/analytics/overview\",status_code=\"200\"}[1m])))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(print_it_http_request_duration_seconds_bucket{method=\"GET\",route=\"/api/v1/admin/analytics/overview\",status_code=\"200\"}[1m])))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ]
     }
   ],
   "refresh": "10s",
@@ -147,5 +226,5 @@
   "timezone": "browser",
   "title": "Print It — Local Overview",
   "uid": "print-it-local-overview",
-  "version": 1
+  "version": 2
 }

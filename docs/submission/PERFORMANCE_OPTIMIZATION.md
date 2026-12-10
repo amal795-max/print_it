@@ -2,6 +2,8 @@
 
 The local smoke test records end-to-end HTTP latency for public Category and Product listings on a seeded PostgreSQL database.
 
+The admin analytics Redis cache and its before-and-after workload are documented separately. [Local analytics performance runbook](../analytics-performance.md)
+
 ## Local performance smoke evidence
 
 Measured on the hardening worktree on 2026-12-06 using Node.js 24.22.1, npm 11.19.1, Vitest 4.1.12, and native PostgreSQL 16.15 on Ubuntu 24.04.5 LTS (x86-64, Intel Core i5-10300H). A disposable PostgreSQL cluster listened on `127.0.0.1:55439`. The test started the Nest HTTP stack on `127.0.0.1:55303` with in-memory sessions and a uniquely named database initialized by all nine TypeORM migrations.

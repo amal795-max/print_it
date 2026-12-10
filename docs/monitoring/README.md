@@ -6,6 +6,8 @@ Amal added optional Prometheus metrics and a local Grafana dashboard on `feat/ob
 | --- | --- |
 | HTTP throughput and errors | `print_it_http_requests_total`, grouped by HTTP method, route template, and status code |
 | HTTP latency | `print_it_http_request_duration_seconds` histogram for quantiles |
+| Admin analytics latency | HTTP histogram filtered to the successful analytics overview route and `print_it_analytics_sql_duration_seconds` for the PostgreSQL call including pool wait |
+| Admin analytics cache | `print_it_analytics_cache_total` with `outcome="hit"`, `"miss"`, or `"error"`. Grafana divides hits by hits plus misses |
 | Node.js process | CPU seconds, resident memory, start time, and event-loop lag |
 | BullMQ | Aggregate waiting, active, completed, failed, and delayed counts for the optional local email queue |
 
@@ -52,6 +54,8 @@ sum(rate(print_it_http_requests_total[1m]))
 histogram_quantile(0.95, sum(rate(print_it_http_request_duration_seconds_bucket[5m])) by (le))
 ```
 
+The HTTP error-rate panel displays 0% when the backend is up and there is HTTP traffic with no 5xx samples. It has no value when the scrape target is down or there is no measured HTTP traffic in the window. Analytics cache error counts include failed Redis reads and writes. The hit ratio is undefined with zero successful lookups, including when caching is disabled. [Benchmark and dashboard walkthrough](../analytics-performance.md)
+
 ```bash
 docker compose -f monitoring/docker-compose.monitoring.yml --env-file monitoring/.env.monitoring down
 ```
@@ -60,6 +64,6 @@ docker compose -f monitoring/docker-compose.monitoring.yml --env-file monitoring
 
 On Node.js 22.23.5, the integration passed lint, TypeScript, build, and all 10 targeted monitoring tests. The compiled backend started in both monitoring modes against disposable PostgreSQL with memory sessions. Swagger matched the checked-in export. Disabled `/metrics` returned `404`. In bearer mode, missing and invalid tokens returned `401`, and the valid token returned Prometheus text with HTTP counters, latency, CPU, memory, and event-loop metrics. Synthetic path and query values stayed out of labels.
 
-Docker Compose v2 accepted the configuration, and `promtool` validated the scrape configuration and credential file. The Docker daemon was inaccessible on the verification host. Live container scraping, Grafana datasource connectivity, dashboard queries, and visual rendering remain unverified. Full regression tests run through the existing GitHub Actions workflow. [Baseline testing evidence](../submission/TESTING.md) · [Performance](../submission/PERFORMANCE_OPTIMIZATION.md)
+Docker Compose v2 accepted the configuration, and `promtool` validated the scrape configuration and credential file during the original verification. The developer has since confirmed live local scrapes and backend metrics in Grafana. The analytics dashboard queries passed Prometheus evaluation with fixture data. The updated panel layout can be reviewed during the paired benchmark. [Baseline testing evidence](../submission/TESTING.md) · [Performance](../submission/PERFORMANCE_OPTIMIZATION.md)
 
 Monitoring is disabled by default and unavailable in production or on Render. The setup instruments behavior during the local demo. The earlier Catalog latency benchmark is a separate measurement.

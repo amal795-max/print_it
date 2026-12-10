@@ -47,6 +47,7 @@ export function createPostgresHarness({
   mockPayments = false,
   orderNotificationsRedisPort,
   sessionRedisPort,
+  analyticsCache,
   sessionMaxAgeMs = 86_400_000,
   realtimeOrigin,
   otpMailDelivery,
@@ -58,6 +59,7 @@ export function createPostgresHarness({
   mockPayments?: boolean;
   orderNotificationsRedisPort?: number;
   sessionRedisPort?: number;
+  analyticsCache?: { redisPort: number; enabled: boolean; ttlSeconds: number };
   sessionMaxAgeMs?: number;
   realtimeOrigin?: string;
   otpMailDelivery?: Pick<OtpMailDeliveryService, 'send'>;
@@ -128,8 +130,16 @@ export function createPostgresHarness({
         sessionRedisPort === undefined ? 'memory' : 'redis',
       );
       vi.stubEnv('REDIS_HOST', '127.0.0.1');
-      vi.stubEnv('REDIS_PORT', sessionRedisPort?.toString());
+      vi.stubEnv(
+        'REDIS_PORT',
+        (sessionRedisPort ?? analyticsCache?.redisPort)?.toString(),
+      );
       vi.stubEnv('REDIS_PASSWORD', undefined);
+      vi.stubEnv('ANALYTICS_CACHE_ENABLED', analyticsCache?.enabled.toString());
+      vi.stubEnv(
+        'ANALYTICS_CACHE_TTL_SECONDS',
+        analyticsCache?.ttlSeconds.toString(),
+      );
       vi.stubEnv('SESSION_SECRET', randomUUID());
       vi.stubEnv('PASSWORD_RESET_SECRET', undefined);
       vi.stubEnv('SESSION_NAME', 'sid');

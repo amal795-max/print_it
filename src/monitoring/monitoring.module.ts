@@ -22,6 +22,7 @@ export class MonitoringModule implements NestModule {
 
     return {
       module: MonitoringModule,
+      global: true,
       imports: [ConfigModule],
       controllers: [MetricsController],
       providers: [MetricsService, MetricsAccessGuard, MetricsMiddleware],

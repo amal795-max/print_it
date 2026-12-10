@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { CustomRequestStatus } from '../custom-requests/custom-request.entity.js';
+import { MetricsService } from '../monitoring/metrics.service.js';
 import type { OrderStatus } from '../orders/order.entity.js';
+import { AdminAnalyticsCacheService } from './admin-analytics-cache.service.js';
 import { adminAnalyticsOverviewSql } from './admin-analytics-overview.sql.js';
 import type { AdminAnalyticsQuery } from './admin-analytics-query.js';
 
@@ -81,24 +83,40 @@ interface OverviewRow {
 
 @Injectable()
 export class AdminAnalyticsService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly cache: AdminAnalyticsCacheService,
+    @Optional() private readonly metrics?: MetricsService,
+  ) {}
 
-  async overview(query: AdminAnalyticsQuery) {
-    const [row] = await this.dataSource.query<OverviewRow[]>(
-      adminAnalyticsOverviewSql,
-      [
+  overview(query: AdminAnalyticsQuery) {
+    return this.cache.getOrLoad(query, () => this.loadOverview(query));
+  }
+
+  private async loadOverview(query: AdminAnalyticsQuery) {
+    const started = performance.now();
+    const [row] = await this.dataSource
+      .query<OverviewRow[]>(adminAnalyticsOverviewSql, [
         query.from,
         query.to,
         query.groupBy,
         query.lowStockThreshold,
         timeZone,
         lowStockDetailsLimit,
-      ],
-    );
-    const { startUtc, endUtcExclusive, ...overview } = row;
+      ])
+      .finally(() => {
+        this.metrics?.observeAnalyticsSql((performance.now() - started) / 1000);
+      });
+    const { startUtc, endUtcExclusive, generatedAt, ...overview } = row;
     return {
-      range: { ...query, timeZone, startUtc, endUtcExclusive },
+      range: {
+        ...query,
+        timeZone,
+        startUtc: startUtc.toISOString(),
+        endUtcExclusive: endUtcExclusive.toISOString(),
+      },
       currency: 'SYP' as const,
+      generatedAt: generatedAt.toISOString(),
       ...overview,
     };
   }
