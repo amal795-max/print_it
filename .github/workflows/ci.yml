@@ -46,22 +46,9 @@ jobs:
           if-no-files-found: warn
 
   postgres-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: print_it_e2e
-          POSTGRES_USER: print_it_e2e
-          POSTGRES_PASSWORD: print_it_e2e_local
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U print_it_e2e -d print_it_e2e"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
       redis:
         image: redis:7
         ports:
@@ -89,11 +76,31 @@ jobs:
         run: npm run build
 
       - name: Run PostgreSQL and Redis E2E
+        shell: bash
         env:
-          PRINT_IT_E2E_PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          PRINT_IT_E2E_PG_PORT: '55439'
           PRINT_IT_E2E_REDIS_PORT: ${{ job.services.redis.ports[6379] }}
         run: |
           : "${PRINT_IT_E2E_REDIS_PORT:?Missing disposable Redis service port}"
+          # The seeder verifies loopback at PostgreSQL and inspects the backend PID via /proc.
+          pg_bin=/usr/lib/postgresql/16/bin
+          pg_dir=$(mktemp -d "${RUNNER_TEMP}/print-it-postgres.XXXXXX")
+          cleanup() {
+            "$pg_bin/pg_ctl" -D "$pg_dir/data" -m fast -w stop || true
+            rm -rf -- "$pg_dir"
+          }
+          trap cleanup EXIT
+
+          printf '%s\n' print_it_e2e_local > "$pg_dir/password"
+          "$pg_bin/initdb" -D "$pg_dir/data" --username=print_it_e2e \
+            --encoding=UTF8 --no-locale --auth-local=trust \
+            --auth-host=scram-sha-256 --pwfile="$pg_dir/password"
+          rm -- "$pg_dir/password"
+          "$pg_bin/pg_ctl" -D "$pg_dir/data" -l "$pg_dir/server.log" \
+            -o "-h 127.0.0.1 -p $PRINT_IT_E2E_PG_PORT -k '$pg_dir' -c update_process_title=on" \
+            -w start || { cat "$pg_dir/server.log"; exit 1; }
+          "$pg_bin/createdb" --host="$pg_dir" --port="$PRINT_IT_E2E_PG_PORT" \
+            --username=print_it_e2e print_it_e2e
           npm run test:e2e
 
   dependency-audit:
