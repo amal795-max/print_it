@@ -36,6 +36,7 @@ const validationCodes: Record<string, string> = {
 };
 
 const favoriteProductPath = /^\/api\/v1\/favorites\/products\/[^/]+\/?$/i;
+const adminAnalyticsOverviewPath = /^\/api\/v1\/admin\/analytics\/overview\/?$/i;
 const accountBodies = new Set([
   UpdateProfileDto,
   ChangePasswordDto,
@@ -108,12 +109,14 @@ export async function configureHttp(
   app: INestApplication,
   frontendUrl = 'http://localhost:3001',
 ): Promise<void> {
-  const accountCacheControl: RequestHandler = (request, response, next) => {
+  const setCacheControl: RequestHandler = (request, response, next) => {
     if (accountResponsePath.test(request.path))
       response.setHeader('Cache-Control', 'no-store');
+    if (adminAnalyticsOverviewPath.test(request.path))
+      response.setHeader('Cache-Control', 'private, no-store');
     next();
   };
-  app.use(accountCacheControl);
+  app.use(setCacheControl);
   app.enableCors({
     origin: frontendUrl,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
@@ -201,6 +204,7 @@ export async function configureHttp(
         path.startsWith('/products') ||
         path === '/media/{key}' ||
         path === '/admin/users' ||
+        path === '/admin/analytics/overview' ||
         adminCatalogPaths.has(path) ||
         customManufacturingPaths.has(path) ||
         notificationPaths.has(path),

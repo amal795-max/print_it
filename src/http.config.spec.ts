@@ -820,6 +820,7 @@ describe('HTTP API v1 Auth', () => {
       '/orders/{id}/payment-attempts': ['get', 'post'],
       '/admin/orders': ['get'],
       '/admin/orders/{id}': ['get', 'patch'],
+      '/admin/analytics/overview': ['get'],
       '/notifications': ['get'],
       '/notifications/unread-count': ['get'],
       '/notifications/{id}/read': ['patch'],

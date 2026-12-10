@@ -20,7 +20,7 @@ Unit and HTTP tests live beside the implementation they exercise. The PostgreSQL
 
 ## PostgreSQL E2E
 
-After `npm ci`, start a fresh local PostgreSQL 16 container using the test credentials from CI. Run the test command once `pg_isready` reports that the server accepts connections.
+CI runs the full E2E suite against a disposable native PostgreSQL 16 cluster with Redis on the same runner. The database seeder suite requires a direct loopback connection and visibility of the PostgreSQL backend process in the runner’s PID namespace. Use the [CI workflow](../../.github/workflows/ci.yml) to reproduce that setup locally. For the other PostgreSQL suites, this Docker setup uses the same test credentials.
 
 ```bash
 docker run --rm --detach --name print-it-postgres-e2e \
@@ -30,7 +30,7 @@ docker run --rm --detach --name print-it-postgres-e2e \
   --env POSTGRES_PASSWORD=print_it_e2e_local \
   postgres:16
 docker exec print-it-postgres-e2e pg_isready -h 127.0.0.1 -U print_it_e2e -d print_it_e2e
-PRINT_IT_E2E_PG_PORT=55439 npm run test:e2e
+PRINT_IT_E2E_PG_PORT=55439 npm run test:e2e -- --exclude test/database-seeders.e2e-spec.ts
 docker stop print-it-postgres-e2e
 ```
 

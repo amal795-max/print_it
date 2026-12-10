@@ -4,7 +4,7 @@ info:
   description: |
     RESTful API for a 3D-printing platform for small parts and household replacement components.
     The served reference covers implemented Auth, Catalog categories, Admin Catalog products/variants/images,
-    admin user-list, Favorites, Custom Requests, Quotes, Orders, Notifications, and demo-only mock payment routes.
+    admin user-list, Favorites, Custom Requests, Quotes, Orders, Notifications, Admin Analytics, and demo-only mock payment routes.
     The canonical target contract is maintained in docs/api/openapi.yaml.
   version: 1.0.0
   contact:
@@ -35,6 +35,8 @@ tags:
     description: Read the verified customer's own orders
   - name: Admin - Orders
     description: Administrator fulfillment status updates
+  - name: Admin - Analytics
+    description: Administrator reporting for commerce and inventory
   - name: Payments
     description: Demo-only mock payments; no real charge or external provider
 
@@ -168,6 +170,423 @@ components:
         type: string
         enum: [all]
   schemas:
+    AdminAnalyticsOverview:
+      type: object
+      additionalProperties: false
+      required:
+        - range
+        - currency
+        - generatedAt
+        - overview
+        - orders
+        - payments
+        - sales
+        - costs
+        - customRequests
+        - timeSeries
+        - topProducts
+        - inventory
+      properties:
+        range:
+          type: object
+          additionalProperties: false
+          required:
+            - from
+            - to
+            - groupBy
+            - lowStockThreshold
+            - timeZone
+            - startUtc
+            - endUtcExclusive
+          properties:
+            from:
+              type: string
+              format: date
+              minLength: 10
+              maxLength: 10
+              pattern: ^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$
+              description: Inclusive business date.
+            to:
+              type: string
+              format: date
+              minLength: 10
+              maxLength: 10
+              pattern: ^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$
+              description: Inclusive business date.
+            groupBy:
+              type: string
+              enum:
+                - day
+                - month
+            lowStockThreshold:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            timeZone:
+              type: string
+              enum:
+                - Asia/Damascus
+            startUtc:
+              type: string
+              format: date-time
+              description: Inclusive UTC timestamp.
+            endUtcExclusive:
+              type: string
+              format: date-time
+              description: Exclusive UTC timestamp at the start of the day after to in the business timezone.
+        currency:
+          type: string
+          enum:
+            - SYP
+        generatedAt:
+          type: string
+          format: date-time
+          description: UTC timestamp at the start of the database statement.
+        overview:
+          type: object
+          additionalProperties: false
+          required:
+            - productCount
+            - orderCount
+            - customRequestCount
+            - requestsAwaitingReview
+          properties:
+            productCount:
+              type: integer
+              minimum: 0
+              description: All catalog products, including unpublished products.
+            orderCount:
+              type: integer
+              minimum: 0
+              description: All orders across all dates and statuses.
+            customRequestCount:
+              type: integer
+              minimum: 0
+              description: All custom requests across all dates and statuses.
+            requestsAwaitingReview:
+              type: integer
+              minimum: 0
+              description: All current SUBMITTED and UNDER_REVIEW requests, regardless of creation date.
+        orders:
+          type: object
+          additionalProperties: false
+          required:
+            - createdCount
+            - nonCancelledOrderValue
+            - byStatus
+          properties:
+            createdCount:
+              type: integer
+              minimum: 0
+              description: Orders created in the date range, including cancellations.
+            nonCancelledOrderValue:
+              type: string
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+              description: Sum of order totals including shipping for orders created in range with current status other
+                than CANCELLED.
+            byStatus:
+              type: object
+              additionalProperties: false
+              required:
+                - PENDING_PAYMENT
+                - CONFIRMED
+                - IN_PROGRESS
+                - READY_FOR_DELIVERY
+                - SHIPPED
+                - DELIVERED
+                - CANCELLED
+              properties:
+                PENDING_PAYMENT:
+                  type: integer
+                  minimum: 0
+                CONFIRMED:
+                  type: integer
+                  minimum: 0
+                IN_PROGRESS:
+                  type: integer
+                  minimum: 0
+                READY_FOR_DELIVERY:
+                  type: integer
+                  minimum: 0
+                SHIPPED:
+                  type: integer
+                  minimum: 0
+                DELIVERED:
+                  type: integer
+                  minimum: 0
+                CANCELLED:
+                  type: integer
+                  minimum: 0
+              description: Current status of orders created in range.
+        payments:
+          type: object
+          additionalProperties: false
+          required:
+            - paidOrderCount
+            - successfulMockAttempts
+            - failedMockAttempts
+            - successfulPaymentAmount
+            - averagePaidOrderValue
+          properties:
+            paidOrderCount:
+              type: integer
+              minimum: 0
+              description: Distinct orders with a successful mock payment attempt created in range.
+            successfulMockAttempts:
+              type: integer
+              minimum: 0
+              description: Successful mock attempts created in range.
+            failedMockAttempts:
+              type: integer
+              minimum: 0
+              description: Failed mock attempts created in range, including multiple failures for one order.
+            successfulPaymentAmount:
+              type: string
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+              description: Sum of amounts recorded on successful mock attempts created in range.
+            averagePaidOrderValue:
+              type: string
+              nullable: true
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+              description: Mean order total including shipping over the paid cohort, rounded to two decimals. Returns
+                null for an empty cohort.
+        sales:
+          type: object
+          additionalProperties: false
+          required:
+            - merchandiseSubtotal
+            - shippingFees
+            - catalogMerchandiseSales
+            - customMerchandiseSales
+          properties:
+            merchandiseSubtotal:
+              type: string
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+            shippingFees:
+              type: string
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+            catalogMerchandiseSales:
+              type: string
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+            customMerchandiseSales:
+              type: string
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+          description: Order snapshots for the paid cohort. Total merchandise subtotal and its CATALOG and CUSTOM
+            components exclude shipping.
+        costs:
+          type: object
+          additionalProperties: false
+          required:
+            - knownEstimatedCosts
+            - paidLineCount
+            - missingCostLineCount
+            - costCoveragePercent
+            - estimatedGrossProfit
+          properties:
+            knownEstimatedCosts:
+              type: string
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+              description: Sum of non-null paid order-item cost snapshots, which already include line quantity.
+            paidLineCount:
+              type: integer
+              minimum: 0
+              description: Number of order-item rows in the paid cohort.
+            missingCostLineCount:
+              type: integer
+              minimum: 0
+              description: Number of paid order-item rows with a null cost snapshot.
+            costCoveragePercent:
+              type: number
+              minimum: 0
+              maximum: 100
+              description: Percentage of paid lines with known cost, rounded to two decimals. Zero for an empty cohort.
+            estimatedGrossProfit:
+              type: string
+              pattern: ^-?[0-9]+[.][0-9]{2}$
+              example: "125.00"
+              nullable: true
+              description: Paid merchandise subtotal minus known estimated costs. Null when any paid line is missing a
+                cost or when there are no paid lines.
+        customRequests:
+          type: object
+          additionalProperties: false
+          required:
+            - createdCount
+            - byStatus
+          properties:
+            createdCount:
+              type: integer
+              minimum: 0
+              description: Custom requests created in the date range.
+            byStatus:
+              type: object
+              additionalProperties: false
+              required:
+                - SUBMITTED
+                - UNDER_REVIEW
+                - NEEDS_INFO
+                - REJECTED
+                - QUOTED
+              properties:
+                SUBMITTED:
+                  type: integer
+                  minimum: 0
+                UNDER_REVIEW:
+                  type: integer
+                  minimum: 0
+                NEEDS_INFO:
+                  type: integer
+                  minimum: 0
+                REJECTED:
+                  type: integer
+                  minimum: 0
+                QUOTED:
+                  type: integer
+                  minimum: 0
+              description: Current status of requests created in range.
+        timeSeries:
+          type: array
+          minItems: 1
+          maxItems: 366
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - date
+              - orderCount
+              - nonCancelledOrderValue
+              - paidOrderCount
+              - merchandiseSales
+              - successfulMockAttempts
+              - successfulMockPaymentAmount
+            properties:
+              date:
+                type: string
+                format: date
+                minLength: 10
+                maxLength: 10
+                pattern: ^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$
+                description: Local bucket start. Monthly buckets use the first day of the month.
+              orderCount:
+                type: integer
+                minimum: 0
+              nonCancelledOrderValue:
+                type: string
+                pattern: ^-?[0-9]+[.][0-9]{2}$
+                example: "125.00"
+              paidOrderCount:
+                type: integer
+                minimum: 0
+              merchandiseSales:
+                type: string
+                pattern: ^-?[0-9]+[.][0-9]{2}$
+                example: "125.00"
+              successfulMockAttempts:
+                type: integer
+                minimum: 0
+              successfulMockPaymentAmount:
+                type: string
+                pattern: ^-?[0-9]+[.][0-9]{2}$
+                example: "125.00"
+                description: Sum of successful mock attempt amounts in the bucket. Empty buckets return "0.00".
+          description: Chronological, zero-filled buckets. Order measures use order creation time; paid measures
+            use successful attempt creation time. Partial months use only records inside the requested dates.
+        topProducts:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - productId
+              - title
+              - unitsSold
+              - merchandiseSales
+            properties:
+              productId:
+                type: string
+                format: uuid
+              title:
+                type: string
+              unitsSold:
+                type: integer
+                minimum: 0
+              merchandiseSales:
+                type: string
+                pattern: ^-?[0-9]+[.][0-9]{2}$
+                example: "125.00"
+          description: Paid catalog lines grouped by product ID across variants, with current titles. Sorted by
+            merchandise sales descending, units sold descending, and product ID ascending.
+        inventory:
+          type: object
+          additionalProperties: false
+          required:
+            - inStockVariantCount
+            - totalStock
+            - lowStockCount
+            - outOfStockCount
+            - missingCostCount
+            - lowStockDetails
+          properties:
+            inStockVariantCount:
+              type: integer
+              minimum: 0
+              description: Eligible variant count, including variants with zero stock.
+            totalStock:
+              type: integer
+              minimum: 0
+            lowStockCount:
+              type: integer
+              minimum: 0
+              description: Eligible variants with positive stock at or below lowStockThreshold.
+            outOfStockCount:
+              type: integer
+              minimum: 0
+              description: Eligible variants with zero stock.
+            missingCostCount:
+              type: integer
+              minimum: 0
+              description: Eligible variants with null unit cost.
+            lowStockDetails:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - variantId
+                  - productId
+                  - productTitle
+                  - sku
+                  - stockQuantity
+                  - missingCost
+                properties:
+                  variantId:
+                    type: string
+                    format: uuid
+                  productId:
+                    type: string
+                    format: uuid
+                  productTitle:
+                    type: string
+                  sku:
+                    type: string
+                  stockQuantity:
+                    type: integer
+                    minimum: 1
+                  missingCost:
+                    type: boolean
+              description: Up to 20 low-stock variants ordered by stock quantity ascending, then variant ID ascending.
+          description: Current active IN_STOCK variants of published products. The date range does not filter inventory.
+
     AccountMessage:
       type: object
       additionalProperties: false
@@ -4564,6 +4983,132 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/analytics/overview:
+    get:
+      tags:
+        - Admin - Analytics
+      summary: Get admin analytics overview
+      operationId: adminAnalyticsOverview
+      description: Requires a verified ADMIN session. Dates are inclusive in Asia/Damascus with a maximum span
+        of 366 calendar days. Supply each parameter once. Unknown query parameters are rejected. Order and
+        request breakdowns use current statuses. Sales are based on successful mock attempt creation time.
+        Inventory and all-time counts reflect current data.
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First business date (YYYY-MM-DD), inclusive.
+          schema:
+            type: string
+            format: date
+            minLength: 10
+            maxLength: 10
+            pattern: ^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        - name: to
+          in: query
+          required: true
+          description: Last business date (YYYY-MM-DD), inclusive and on or after from.
+          schema:
+            type: string
+            format: date
+            minLength: 10
+            maxLength: 10
+            pattern: ^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        - name: groupBy
+          in: query
+          required: false
+          description: Time series granularity.
+          schema:
+            type: string
+            enum:
+              - day
+              - month
+            default: day
+        - name: lowStockThreshold
+          in: query
+          required: false
+          description: Inclusive upper bound for positive low stock. Send decimal digits only.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9007199254740991
+            default: 5
+      responses:
+        "200":
+          description: Analytics overview
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnalyticsOverview"
+        "400":
+          description: Invalid query (VALIDATION_ERROR).
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Session missing or expired.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The session is unverified or lacks the ADMIN role.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many requests.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /admin/orders:
     get:
