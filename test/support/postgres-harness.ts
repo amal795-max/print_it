@@ -21,6 +21,10 @@ import {
   LocalAttachmentStorage,
 } from '../../src/custom-requests/attachment-storage.js';
 import { configureHttp } from '../../src/http.config.js';
+import {
+  LocalProductImageStorage,
+  ProductImageStorage,
+} from '../../src/product-images/product-image.storage.js';
 import { RealtimeServer } from '../../src/realtime/realtime.server.js';
 import { User } from '../../src/users/user.entity.js';
 import { hashUserPassword } from '../../src/users/user-password.js';
@@ -37,6 +41,8 @@ export const loginPath = '/api/v1/auth/login';
 
 export function createPostgresHarness({
   attachmentDirectory,
+  productImageDirectory,
+  databasePrefix = 'print_it_e2e',
   s3Port,
   mockPayments = false,
   orderNotificationsRedisPort,
@@ -46,6 +52,8 @@ export function createPostgresHarness({
   otpMailDelivery,
 }: {
   attachmentDirectory?: string;
+  productImageDirectory?: string;
+  databasePrefix?: 'print_it_e2e' | 'print_it_seed_test' | 'print_it_bench';
   s3Port?: number;
   mockPayments?: boolean;
   orderNotificationsRedisPort?: number;
@@ -84,7 +92,7 @@ export function createPostgresHarness({
         database: 'print_it_e2e',
       }).initialize();
 
-      const name = `print_it_e2e_${randomUUID().replaceAll('-', '')}`;
+      const name = `${databasePrefix}_${randomUUID().replaceAll('-', '')}`;
       await maintenance.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
       database = name;
 
@@ -156,6 +164,11 @@ export function createPostgresHarness({
         builder
           .overrideProvider(AttachmentStorage)
           .useValue(new LocalAttachmentStorage(attachmentDirectory));
+      }
+      if (productImageDirectory) {
+        builder
+          .overrideProvider(ProductImageStorage)
+          .useValue(new LocalProductImageStorage(productImageDirectory));
       }
       if (otpMailDelivery) {
         builder
