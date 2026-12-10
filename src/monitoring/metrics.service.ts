@@ -10,12 +10,16 @@ import {
 import { QueueMetricsCollector } from './queue-metrics.collector.js';
 
 export const METRICS_REGISTRY = Symbol('METRICS_REGISTRY');
+const analyticsCacheOutcomes = ['hit', 'miss', 'error'] as const;
+type AnalyticsCacheOutcome = (typeof analyticsCacheOutcomes)[number];
 
 @Injectable()
 export class MetricsService implements OnModuleDestroy {
   readonly registry: Registry;
   private readonly httpRequestsTotal: Counter;
   private readonly httpRequestDurationSeconds: Histogram;
+  private readonly analyticsCacheTotal: Counter<'outcome'>;
+  private readonly analyticsSqlDurationSeconds: Histogram;
   private readonly queueCollector: QueueMetricsCollector | undefined;
 
   constructor(
@@ -41,6 +45,24 @@ export class MetricsService implements OnModuleDestroy {
       labelNames: ['method', 'route', 'status_code'] as const,
       // Buckets sized for API latency smoke checks (supports p50/p95/p99).
       buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+      registers: [this.registry],
+    });
+
+    this.analyticsCacheTotal = new Counter({
+      name: 'print_it_analytics_cache_total',
+      help: 'Admin analytics cache hits, misses, and Redis lookup or write errors',
+      labelNames: ['outcome'],
+      registers: [this.registry],
+    });
+    for (const outcome of analyticsCacheOutcomes) {
+      this.analyticsCacheTotal.inc({ outcome }, 0);
+    }
+    this.analyticsSqlDurationSeconds = new Histogram({
+      name: 'print_it_analytics_sql_duration_seconds',
+      help: 'Time spent awaiting the admin analytics SQL statement, including pool wait',
+      buckets: [
+        0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
+      ],
       registers: [this.registry],
     });
 
@@ -101,6 +123,14 @@ export class MetricsService implements OnModuleDestroy {
       await this.queueCollector.refresh();
     }
     return this.registry.metrics();
+  }
+
+  countAnalyticsCache(outcome: AnalyticsCacheOutcome): void {
+    this.analyticsCacheTotal.inc({ outcome });
+  }
+
+  observeAnalyticsSql(durationSeconds: number): void {
+    this.analyticsSqlDurationSeconds.observe(durationSeconds);
   }
 
   contentType(): string {

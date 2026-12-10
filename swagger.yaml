@@ -4993,7 +4993,8 @@ paths:
       description: Requires a verified ADMIN session. Dates are inclusive in Asia/Damascus with a maximum span
         of 366 calendar days. Supply each parameter once. Unknown query parameters are rejected. Order and
         request breakdowns use current statuses. Sales are based on successful mock attempt creation time.
-        Inventory and all-time counts reflect current data.
+        Inventory and all-time counts reflect the data at generatedAt. When server-side caching is enabled,
+        a snapshot may be reused until its configured TTL expires, with the original generatedAt.
       security:
         - SessionCookie: []
       parameters:

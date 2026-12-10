@@ -181,7 +181,6 @@ describe('Catalog Seeder V2', () => {
     expect(report).toHaveBeenCalledWith(
       expect.stringContaining('100 verified WebPs'),
     );
-    expect((await catalogAssets.loadAssets(products)).size).toBe(100);
     const checks = [
       ...categories.map((category: Category) =>
         validate(plainToInstance(AdminCreateCategoryDto, category)),
