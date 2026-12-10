@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AdminAnalyticsModule } from './admin-analytics/admin-analytics.module.js';
 import { AuthenticationModule } from './authentication/authentication.module.js';
 import { sessionGuardProviders } from './authentication/guards/session-guard.providers.js';
 import { databaseConfig } from './config/database.config.js';
@@ -48,6 +49,7 @@ import { RealtimeModule } from './realtime/realtime.module.js';
       useFactory: mailConfig,
     }),
     AuthenticationModule,
+    AdminAnalyticsModule,
     CustomRequestsModule,
     CategoriesModule,
     FavoritesModule,

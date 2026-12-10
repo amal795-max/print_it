@@ -10,6 +10,16 @@ Favorites are implemented for verified CUSTOMER and ADMIN sessions. `GET /favori
 
 Use `PUT /favorites/products/{productId}` to save an active product and `DELETE /favorites/products/{productId}` to clear it. Send the product UUID in the path with the session cookie and CSRF header. Omit the query string and body. Both return `204` with an empty body on success. Fetch a fresh CSRF token after login. PUT returns `404` for inactive or missing products. DELETE is idempotent and can remove an inactive product. [Implemented Swagger](swagger.json)
 
+## Admin analytics overview
+
+Send `GET /api/v1/admin/analytics/overview?from=2026-12-01&to=2026-12-10` with a verified ADMIN session cookie. The GET requires no CSRF header. Both dates are inclusive `YYYY-MM-DD` dates in `Asia/Damascus`, with up to 366 calendar days. Optional `groupBy` defaults to `day` and also accepts `month`. Optional `lowStockThreshold` defaults to `5` and accepts a nonnegative safe integer written in decimal digits. Supply each parameter once.
+
+The `200` body contains `range`, `currency` (`SYP`), `generatedAt`, `overview`, `orders`, `payments`, `sales`, `costs`, `customRequests`, `timeSeries`, `topProducts`, and `inventory`. Counts are integers and money is returned as two-decimal strings. `overview.requestsAwaitingReview` includes all current `SUBMITTED` and `UNDER_REVIEW` requests. Render `payments.averagePaidOrderValue` and `costs.estimatedGrossProfit` as unavailable when null.
+
+Use the zero-filled `timeSeries` in its returned order. Each bucket carries `successfulMockAttempts` and `successfulMockPaymentAmount` based on successful attempt creation time. The amount is `"0.00"` when the bucket has no successful attempts. Monthly buckets use the first day of the month as their `date` and include only records in the requested range.
+
+Every response uses `Cache-Control: private, no-store`. Invalid queries return `400 VALIDATION_ERROR` with `error.details.fields`. An absent or expired session returns `401`, and an unverified session or a session without the ADMIN role returns `403`. [Analytics fields and definitions](ADMIN_ANALYTICS.md) · [Implemented Swagger](swagger.json)
+
 ## Persistent in-app notifications
 
 All paths below use the existing `/api/v1` prefix. Send the same verified session cookie used for orders. For both PATCH requests, send the session-bound `X-CSRF-Token` obtained after login and use an empty body. All four successful responses return `200` with `Cache-Control: private, no-store`.
