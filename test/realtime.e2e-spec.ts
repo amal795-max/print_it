@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import session from 'express-session';
 import { createClient } from 'redis';
 import { io, type Socket } from 'socket.io-client';
+import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UserRole } from '../src/authentication/roles/user-role.enum.js';
@@ -66,7 +67,14 @@ describe('Socket.IO realtime with migrated PostgreSQL', () => {
         timeout: 3_000,
         extraHeaders: {
           ...(actor ? { Cookie: actor.cookie } : {}),
-          ...(source === null ? {} : { Origin: source }),
+          ...(source === null
+            ? {
+                Referer: `${origin}/requests`,
+                'Sec-Fetch-Site': 'same-origin',
+                'Sec-Fetch-Mode': 'websocket',
+                'Sec-Fetch-Dest': 'empty',
+              }
+            : { Origin: source }),
         },
       });
       sockets.add(socket);
@@ -124,6 +132,7 @@ describe('Socket.IO realtime with migrated PostgreSQL', () => {
 
     return {
       auth,
+      url,
       dataSource,
       notifications,
       identities,
@@ -135,6 +144,103 @@ describe('Socket.IO realtime with migrated PostgreSQL', () => {
       writeNotice,
     };
   }
+
+  it('authenticates browser polling with and without a rewritten Host', async () => {
+    const frontend = 'https://customer.example.test';
+    const backendHost = 'backend.example.test';
+    const frontendHost = new URL(frontend).host;
+    const { auth, url } = await start({ realtimeOrigin: frontend });
+    const actor = await auth.signIn(await auth.seedUser());
+    const path = '/socket.io/?EIO=4&transport=polling';
+    const browserHeaders = {
+      Referer: `${frontend}/requests`,
+      'Sec-Fetch-Site': 'same-origin',
+      'Sec-Fetch-Mode': 'cors',
+      'Sec-Fetch-Dest': 'empty',
+    };
+
+    // Model the upstream request from a rewrite that preserves browser headers.
+    function poll(headers: Record<string, string> = {}) {
+      return request(url)
+        .get(path)
+        .set({ Host: backendHost, Cookie: actor.cookie, ...headers });
+    }
+
+    for (const headers of [
+      { ...browserHeaders, Origin: frontend },
+      { ...browserHeaders, Host: frontendHost },
+    ]) {
+      const { text } = await poll(headers).expect(200);
+      expect(text.startsWith('0{')).toBe(true);
+    }
+
+    const { text } = await poll(browserHeaders).expect(200);
+    const opening = JSON.parse(text.slice(1)) as { sid: string };
+    const sessionPath = `${path}&sid=${encodeURIComponent(opening.sid)}`;
+    const upstream = {
+      ...browserHeaders,
+      Host: backendHost,
+      Cookie: actor.cookie,
+    };
+    const rejected = { code: 3, message: 'Bad request' };
+    await request(url)
+      .post(sessionPath)
+      .set(upstream)
+      .type('text')
+      .send('40')
+      .expect(400, rejected);
+    await request(url)
+      .post(sessionPath)
+      .set({ ...upstream, Origin: frontend })
+      .type('text')
+      .send('40')
+      .expect(200, 'ok');
+    const connected = await request(url)
+      .get(sessionPath)
+      .set(upstream)
+      .expect(200);
+    expect(connected.text.startsWith('40{')).toBe(true);
+
+    await Promise.all([
+      poll({ ...browserHeaders, Origin: 'null' }).expect(400, rejected),
+      poll({ ...browserHeaders, Origin: `${frontend}.attacker.test` }).expect(
+        400,
+        rejected,
+      ),
+      poll({ ...browserHeaders, Cookie: '' }).expect(400, rejected),
+      poll({ ...browserHeaders, Cookie: 'sid=s%3Ainvalid.signature' }).expect(
+        400,
+        rejected,
+      ),
+      poll({ 'Sec-Fetch-Site': 'same-origin' }).expect(400, rejected),
+      poll({ Referer: browserHeaders.Referer }).expect(400, rejected),
+      ...['same-site', 'cross-site', 'none'].map((site) =>
+        poll({ ...browserHeaders, 'Sec-Fetch-Site': site }).expect(
+          400,
+          rejected,
+        ),
+      ),
+      ...[
+        'invalid referrer',
+        `blob:${frontend}/id`,
+        `${frontend}.attacker.test/`,
+      ].map((referer) =>
+        poll({ ...browserHeaders, Referer: referer }).expect(400, rejected),
+      ),
+      poll({
+        ...browserHeaders,
+        Referer: 'https://attacker.example.test/requests',
+        'X-Forwarded-Host': 'attacker.example.test',
+        Forwarded: 'host=attacker.example.test;proto=https',
+      }).expect(400, rejected),
+      poll({
+        ...browserHeaders,
+        'Sec-Fetch-Site': 'cross-site',
+        'X-Forwarded-Host': frontendHost,
+        Forwarded: `host=${frontendHost};proto=https`,
+      }).expect(400, rejected),
+    ]);
+  }, 30_000);
 
   it('uses the cookie and exact origins, sends only committed changes to authorized rooms, and rejects client events', async () => {
     const {
