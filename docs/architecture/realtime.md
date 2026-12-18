@@ -6,7 +6,9 @@ The `custom_request_messages` table is added by migration `1795824010000`. It st
 
 Use the existing PostgreSQL and session configuration in `.env.example`. Apply the migrations to the intended local database with `npm run migration:run`, then start with `npm run start:dev`. `SESSION_STORE=memory` works locally. Redis is the default store and is shared by HTTP and Socket.IO when configured.
 
-Set `REALTIME_ENABLED=true` (or `1`) to attach Socket.IO to the same API server on `/socket.io` and namespace `/`. The feature defaults to off. `REALTIME_ALLOWED_ORIGINS` accepts exact, comma-separated HTTP(S) origins without trailing slashes. It defaults to `FRONTEND_URL`, with `http://localhost:3001` as the local fallback. Origin-less same-origin polling GETs require browser same-origin metadata and a matching allowed referrer. WebSocket connections and other polling requests require an allowed Origin header. Use the same browser session and `withCredentials: true`. The current SameSite and Secure cookie behavior applies.
+Set `REALTIME_ENABLED=true` (or `1`) to attach Socket.IO to the same API server on `/socket.io` and namespace `/`. The feature defaults to off. `REALTIME_ALLOWED_ORIGINS` accepts exact, comma-separated HTTP(S) origins without trailing slashes. It defaults to `FRONTEND_URL`, with `http://localhost:3001` as the local fallback. WebSocket connections and other polling requests require an allowed `Origin` header. Use the same browser session and `withCredentials: true`. The current SameSite and Secure cookie behavior applies.
+
+A polling GET without `Origin` requires `Sec-Fetch-Site: same-origin` and an HTTP(S) `Referer` whose origin is on the exact allowlist. The browser evaluates same-origin against the frontend URL before a static-site rewrite forwards the request. The check ignores `Host` and forwarded host headers. Rewrites need to preserve the browser's `Origin`, `Referer`, and `Sec-Fetch-Site` headers when present. The handshake also requires a valid signed session cookie.
 
 ## Client events
 

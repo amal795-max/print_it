@@ -40,10 +40,10 @@ function isAllowedOrigin(
   origins: Set<string>,
   transport: string | null,
 ) {
-  const { origin, host, referer } = request.headers;
+  const { origin, referer } = request.headers;
   if (origin !== undefined) return origins.has(origin);
 
-  // Browsers can omit Origin on same-origin polling GETs.
+  // Fetch Metadata describes the browser-facing request even when a rewrite changes Host.
   if (
     transport !== 'polling' ||
     request.method !== 'GET' ||
@@ -52,7 +52,11 @@ function isAllowedOrigin(
   )
     return false;
   const source = URL.parse(referer);
-  return source !== null && source.host === host && origins.has(source.origin);
+  return (
+    source !== null &&
+    origins.has(source.origin) &&
+    (referer === source.origin || referer.startsWith(`${source.origin}/`))
+  );
 }
 
 async function beforeTimeout<T>(work: Promise<T>): Promise<T | undefined> {
